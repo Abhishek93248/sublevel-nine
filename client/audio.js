@@ -66,7 +66,46 @@ function tone(hz, len, vol, type = 'sine', at = 0, to = hz) {
 }
 function metal(hz, len, vol, at = 0) { for (const [r, v] of [[1, 1], [2.76, 0.55], [5.4, 0.3], [8.93, 0.16], [1.48, 0.4]]) tone(hz * r * (0.99 + Math.random() * 0.02), len / Math.sqrt(r), vol * v, 'sine', at); }
 
+// ---- guns: built one sample at a time, because layered tones never sound like a gun ----
+const made = {};
+function sample(name, vol = 1, rate = 1, at = 0) {
+  const s = ctx.createBufferSource(), g = ctx.createGain();
+  s.buffer = made[name] ??= buffer(name);
+  s.playbackRate.value = rate * (0.97 + Math.random() * 0.06);
+  g.gain.value = vol;
+  s.connect(g).connect(bus || master);
+  s.start(ctx.currentTime + at);
+}
+// paint(t, noise, low) -> one sample. low(cutoff, name) is noise with the highs taken off, twice over.
+export function render(rate, seconds, paint, drive) {
+  const n = Math.floor(rate * seconds), out = new Float32Array(n), one = {}, two = {};
+  let white = 0, top = 0;
+  const low = (hz, key) => { const k = Math.min(0.9, (6.2832 * hz) / rate); one[key] = (one[key] || 0) + (white - (one[key] || 0)) * k; two[key] = (two[key] || 0) + (one[key] - (two[key] || 0)) * k; return (two[key] * 1.6) / Math.sqrt(k); };
+  for (let i = 0; i < n; i++) { white = Math.random() * 2 - 1; out[i] = Math.tanh(paint(i / rate, white, low) * drive); top = Math.max(top, Math.abs(out[i])); }
+  for (let i = 0; i < n; i++) out[i] *= (0.95 / top) * Math.min(1, (n - i) / (rate * 0.05));
+  return out;
+}
+const E = (t, span) => (t < 0 ? 0 : Math.exp(-t / span)), knock = (t, list) => (t < 0 ? 0 : list.reduce((v, [hz, span, k]) => v + Math.sin(6.2832 * hz * t) * Math.exp(-t / span) * k, 0));
+const PARTS = [[640, 0.02, 0.8], [1130, 0.016, 0.7], [1870, 0.012, 0.6], [2740, 0.01, 0.5], [4150, 0.007, 0.4]];
+const ROOM = [[0.031, 0.3], [0.052, 0.24], [0.088, 0.22], [0.139, 0.17], [0.215, 0.12]]; // echoes off the walls: when, and how loud
+export const RECIPES = {
+  // the crack, the burning powder, the thump in your chest, then the room answering
+  shotgun: [2, (t, white, low) => { let v = low(620 * E(t, 0.5) + 120, 'z') * E(t, 0.42) * (1 - E(t, 0.015)) * 0.2 + Math.sin(6.2832 * (46 * t + 5 * (1 - E(t, 0.04)))) * E(t, 0.13) * 0.62; if (t < 0.4) v += white * E(t, 0.005) * 2.2 + low(4200 * E(t, 0.04) + 300, 'a') * E(t, 0.034) * 1.1; for (const [d, k] of ROOM) if (t > d && t < d + 0.14) v += low(1500, d) * E(t - d, 0.024) * k; return v; }, 1.5],
+  // back, and home: two heavy steel clacks with the slide running between them
+  rack: [0.62, (t, white, low) => { const b = t - 0.03, f = t - 0.235; return knock(b, PARTS) * 0.8 + white * E(b, 0.004) * 0.7 + knock(b, [[210, 0.03, 0.7]]) + knock(f, PARTS.map(([h, s, k]) => [h * 0.86, s * 1.5, k])) * 1.1 + white * E(f, 0.005) * 0.9 + knock(f, [[150, 0.045, 1]]) + low(3200, 's') * (t > 0.04 && t < 0.23 ? 0.13 * Math.sin(((t - 0.04) / 0.19) * Math.PI) : 0); }, 1.3],
+  // air let out of a ram, then steel stopping dead
+  drop: [1, (t, white, low) => { const h = t - 0.37; return (white - low(1500, 'h') * 0.4) * 0.16 * E(t, 0.2) * Math.min(1, t * 40) + low(420, 'r') * 0.4 * Math.min(1, t * 6) * (t < 0.37 ? 1 : 0) + knock(h, [[58, 0.12, 1.4], [131, 0.09, 0.8], [317, 0.11, 0.4], [743, 0.07, 0.25], [1310, 0.05, 0.15]]) + white * E(h, 0.008) * 0.6; }, 1.3],
+};
+// Worked out while the game loads, before there is any sound to play them with.
+const RATE = 44100, painted = {};
+export function prepare() { for (const [name, [seconds, paint, drive]] of Object.entries(RECIPES)) painted[name] ??= render(RATE, seconds, paint, drive); }
+function buffer(name) { prepare(); const b = ctx.createBuffer(1, painted[name].length, RATE); b.copyToChannel(painted[name], 0); return b; }
+
 const SOUNDS = {
+  sentry: () => sample('drop', 0.9),
+  rack: () => sample('rack', 1.1),
+  execute: () => { sample('shotgun', 1.9); burst(420, 0.2, 0.7, 'lowpass', 1.2, 0.03, 110); },
+  fire: () => sample('shotgun', 0.85, 1.35),
   step: () => { burst(170 + Math.random() * 90, 0.09, 0.4); metal(210 + Math.random() * 60, 0.13, 0.035); burst(2600, 0.035, 0.07, 'bandpass'); },
   jump: () => burst(420, 0.1, 0.2, 'bandpass'),
   land: () => { burst(130, 0.17, 0.85); metal(150, 0.3, 0.1); },
@@ -104,7 +143,6 @@ const SOUNDS = {
   found: () => { for (const [h, t] of [[330, 0], [349, 0.12], [370, 0.24], [392, 0.36]]) tone(h, 0.5, 0.12, 'sawtooth', t); },
   hunt: () => { for (let i = 0; i < 4; i++) burst(70, 0.16, 1.1, 'lowpass', 0.7, i * 0.42); },
   jab: () => { burst(5200, 0.18, 0.6, 'highpass'); tone(900, 0.5, 0.13, 'sawtooth', 0.04, 140); },
-  fire: () => { burst(2600, 0.09, 1.3, 'lowpass', 0.7, 0, 300); burst(90, 0.35, 1.5); metal(240, 0.4, 0.1, 0.02); },
   hit: () => { burst(190, 0.25, 1.1); tone(320, 0.35, 0.12, 'sawtooth', 0, 110); },
   gunner: () => { metal(130, 0.6, 0.2); burst(1200, 0.06, 0.6, 'bandpass', 2, 0.2); burst(1200, 0.06, 0.6, 'bandpass', 2, 0.32); },
   armed: () => { burst(1700, 0.05, 0.8, 'bandpass', 2); burst(900, 0.06, 0.8, 'bandpass', 2, 0.13); tone(220, 0.9, 0.16, 'sawtooth', 0.2, 233); },
@@ -134,9 +172,6 @@ const SOUNDS = {
   shove: () => burst(700, 0.13, 0.3, 'bandpass', 0.8, 0, 260),
   shoved: () => { burst(150, 0.14, 0.95); metal(330, 0.2, 0.08); },
   out: () => { tone(620, 1.1, 0.13, 'sawtooth', 0, 70); burst(1500, 1.1, 0.24, 'bandpass', 1.5, 0, 180); burst(80, 0.6, 0.85, 'lowpass', 0.7, 0.95); metal(66, 1.3, 0.2, 0.95); },
-  sentry: () => { burst(500, 0.5, 0.5, 'bandpass', 3, 0, 1500); tone(90, 0.5, 0.14, 'sawtooth', 0, 210); metal(180, 0.5, 0.16, 0.48); burst(1500, 0.05, 0.7, 'bandpass', 2, 0.5); },
-  lock: () => tone(1480, 0.06, 0.16, 'square'),
-  execute: () => { burst(5200, 0.05, 1.4, 'highpass'); burst(1800, 0.16, 1.7, 'lowpass', 0.7, 0, 180); burst(75, 0.55, 1.9); metal(210, 0.7, 0.13, 0.03); burst(3800, 0.35, 0.35, 'highpass', 1, 0.06); metal(2100, 0.25, 0.05, 0.42); burst(320, 0.14, 0.9, 'lowpass', 1, 0.02); },
   splat: () => { burst(420, 0.2, 1.3, 'lowpass', 1.2, 0, 110); burst(1300, 0.12, 0.6, 'bandpass', 1.5, 0.02, 400); },
   slice: () => { burst(6500, 0.16, 0.7, 'highpass', 1, 0, 3000); metal(1500, 0.5, 0.1); burst(420, 0.25, 1.2, 'lowpass', 1.2, 0.05, 110); },
   collapse: () => { burst(110, 0.24, 1.3); burst(300, 0.12, 0.6, 'lowpass', 0.7, 0.13); metal(240, 0.25, 0.07, 0.05); },

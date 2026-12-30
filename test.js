@@ -74,6 +74,22 @@ for (const only of picked.filter((p) => GAMES[p])) {
   for (let s = 0; s < 60 * 120; s++) room.tick(STEP);
 }
 
+// Chosen games are each played once, and nobody has to watch once every person is out.
+if (picked.includes('mixed')) {
+  for (const games of [['freight'], ['mines', 'blueprint', 'hotcore'], [...GAME_IDS], ['nonsense', 'freight', 'freight', '__proto__', 7]]) {
+    const played = [], want = games.filter((g, i) => GAME_IDS.includes(g) && games.indexOf(g) === i);
+    let done = false;
+    const room = new Room('PICK', { games }), me = room.add({ name: 'Me', send(m) { if (m.t === 'room' && m.phase === 'intro') played.push(m.game); if (m.t === 'room' && m.phase === 'final') done = true; } });
+    for (let i = 0; i < 3; i++) room.add({});
+    me.ready = true;
+    room.checkReady();
+    let seq = 1, steps = 0;
+    while (!done && steps++ < 60 * 1500) { if (steps % 20 === 0) room.handle(me, { t: 'i', a: [[seq++, 0, 0, 0, 0, 1], [seq++, 0, 0, 0, 0, 0]] }); room.tick(STEP); }
+    assert(done, 'a chosen shift ends');
+    assert.deepEqual([...played].sort(), [...want].sort(), 'each chosen game is played once');
+  }
+}
+
 // Sending inputs faster than time passes must not make you faster.
 const room = new Room('FAST'), me = room.add({ name: 'Fast', send() {} });
 me.x = 0; me.z = 4.8;

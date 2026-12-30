@@ -23,7 +23,8 @@ export class Ricochet extends Game {
   }
 
   play() {
-    this.speed = Math.min(13.5, this.speed + STEP * 0.1);
+    const late = this.steps * STEP > 55; // nobody dodges for ever
+    this.speed = Math.min(late ? 19 : 13.5, this.speed + STEP * (late ? 0.4 : 0.1));
     if (this.t <= 0) {
       if (this.stage === 'open') {
         const [s, z] = HATCHES[this.hatch], a = (this.rand() - 0.5) * 1.9;

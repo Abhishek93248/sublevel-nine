@@ -156,6 +156,7 @@ export class View {
       for (const g of [this.scene, ...[...this.rooms.values()].map((r) => r.group)]) g.traverse((o) => { if (o.material) o.material.needsUpdate = true; });
     }
     this.count = 0;
+    this.compiled = new Set([this.roomId]);
     this.resize();
   }
   applyLight() { this.renderer.toneMappingExposure = 0.65 + this.settings.brightness * 0.0125; }
@@ -195,10 +196,23 @@ export class View {
       const ready = this.renderer.compileAsync(this.scene, this.camera);
       this.renderer.setRenderTarget(null);
       await ready;
+      this.compiled.add(id);
       this.frame(performance.now(), 0.016, null, null);
       await new Promise((r) => setTimeout(r));
     }
     this.frames = frames;
+  }
+  // Moves to a room, holding the picture until its shaders are built if they are not yet.
+  async prepare(id) {
+    this.setRoom(id);
+    if (this.compiled.has(id)) return;
+    this.hold = id;
+    this.renderer.setRenderTarget(this.composer.readBuffer);
+    const built = this.renderer.compileAsync(this.scene, this.camera);
+    this.renderer.setRenderTarget(null);
+    await Promise.race([built.catch(() => {}), new Promise((r) => setTimeout(r, 4500))]);
+    this.compiled.add(id);
+    if (this.hold === id) this.hold = null;
   }
   // Typical milliseconds to draw one frame of the heaviest room.
   async measure() {
@@ -264,6 +278,7 @@ export class View {
 
   // pilot: your predicted body, or null in the menu
   frame(now, dt, pilot, state) {
+    if (this.hold) { this.steps = []; if (this.hold === this.roomId) return; this.hold = null; }
     const { info } = this, eye = pilot?.ready ? pilot.eye : null;
     this.others(now, dt, pilot);
     this.deaths.update(dt, this.people, this.room.puff);
@@ -282,7 +297,10 @@ export class View {
     u.wash.value.set(...(v ? new THREE.Color(v.stain).toArray() : [0, 0, 0]), v?.wash || 0);
     u.veil.value.set(v?.black || 0, v?.flash || 0);
     if (this.count++ % this.tier.every === 0) this.renderer.shadowMap.needsUpdate = true;
+    const bright = this.renderer.toneMappingExposure;
+    this.renderer.toneMappingExposure = bright * (1 + this.deaths.light * 1.6);
     this.composer.render(dt);
+    this.renderer.toneMappingExposure = bright;
   }
 
   others(now, dt, pilot) {

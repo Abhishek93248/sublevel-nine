@@ -1,9 +1,9 @@
 // Ties it together: menus, connection, match flow and messages.
-import { GAMES } from '/shared/games/index.js';
+import { GAMES, GAME_IDS } from '/shared/games/index.js';
 import { BTN, MOVE } from '/shared/move.js';
 import { LAMPS, LOOK_PARTS, LOOK_SIZES } from '/shared/looks.js';
 import { LEVERS, readyWorld } from '/shared/worlds.js';
-import { setLevel, sound, unlock } from './audio.js';
+import { prepare, setLevel, sound, unlock } from './audio.js';
 import { clearJump, lock, read, startInput } from './input.js';
 import { online, solo } from './net.js';
 import { Pilot } from './pilot.js';
@@ -22,7 +22,7 @@ if (!Array.isArray(profile.look) || LOOK_SIZES.some((n, i) => !(profile.look[i] 
 await Promise.allSettled([document.fonts.load('40px "Saira Stencil One"'), document.fonts.load('20px "B612 Mono"')]);
 let view;
 try { view = new View($('view'), settings); } catch (e) { $('liftNote').textContent = 'This browser cannot draw 3D graphics. Turn on hardware acceleration in its settings, or try Chrome or Edge.'; throw e; }
-let link = null, pilot = null, me = null, room = null, state = null, isSolo = false, timers = [], lastCount = 0, dead = false;
+let link = null, pilot = null, me = null, room = null, state = null, isSolo = false, timers = [], lastCount = 0, dead = false, allOut = false, doorRun = 0, tooSlow = false;
 
 // ---- the world your own body collides with ----
 const worlds = {};
@@ -54,7 +54,17 @@ function doors(then) {
   d.className = 'shut';
   void d.offsetWidth;
   d.className = 'shut close';
-  timers.push(setTimeout(() => { sound('slam'); view.shake = 0.6; then(); }, 440), setTimeout(() => { d.className = 'shut open'; sound('shutter', 0.5); }, 900), setTimeout(() => { d.className = ''; }, 1750));
+  const run = ++doorRun, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  (async () => {
+    await wait(440);
+    if (run !== doorRun) return;
+    sound('slam'); view.shake = 0.6;
+    await Promise.all([Promise.race([then(), wait(5000)]), wait(460)]); // they stay shut until the next room can be drawn
+    if (run !== doorRun) return;
+    d.className = 'shut open'; sound('shutter', 0.5);
+    await wait(850);
+    if (run === doorRun) d.className = '';
+  })();
 }
 
 // ---- connecting ----
@@ -64,7 +74,8 @@ function stop() {
   timers.forEach(clearTimeout);
   timers = [];
   link = pilot = room = state = me = null;
-  dead = false;
+  dead = allOut = false;
+  doorRun++;
   $('doors').className = '';
   for (const id of ['brief', 'report']) $(id).classList.remove('on');
   $('prompt').textContent = $('feed').textContent = $('cam').textContent = $('links').textContent = '';
@@ -77,7 +88,7 @@ function begin(first) {
   isSolo = !first;
   view.look.yaw = view.look.pitch = 0;
   pilot = new Pilot((m) => link?.send(m));
-  link = first ? online({ ...first, name: profile.name, look: profile.look }, handlers) : solo({ name: profile.name || 'You', look: profile.look, only: new URLSearchParams(location.search).get('game') }, handlers); // ?game=belts plays just that one
+  link = first ? online({ ...first, name: profile.name, look: profile.look }, handlers) : solo({ name: profile.name || 'You', look: profile.look, games: picks }, handlers);
   if (!first) lock();
 }
 
@@ -91,6 +102,7 @@ function message(m) {
 // ---- match flow ----
 function onRoom(m) {
   const changed = room?.phase !== m.phase || room?.roundNo !== m.roundNo;
+  if (isSolo && room?.phase === 'final' && m.phase === 'lobby') { stop(); show('pick'); return; } // the shift is over: choose again
   room = m;
   body.classList.toggle('host', m.host === me);
   view.setPlayers(m.players, me);
@@ -103,13 +115,15 @@ function onRoom(m) {
   }
   if (m.phase === 'launch') sound('shutter');
   if (m.phase === 'intro') {
+    state = null;
     pilot.snap();
     doors(() => {
       const G = GAMES[m.game];
+      if (tooSlow) { tooSlow = false; if (settings.auto && settings.quality !== 'low') setDetail('low', 0.85); } // changing detail rebuilds every surface, so only while the doors are shut
       body.dataset.screen = 'game';
-      dead = false;
+      dead = allOut = false;
       firstPerson();
-      view.setRoom(m.game);
+      const drawn = view.prepare(m.game);
       pilot.snap();
       view.look.pitch = -0.12;
       view.look.yaw = spawnYaw;
@@ -119,7 +133,8 @@ function onRoom(m) {
       title.textContent = G.title;
       text.textContent = G.brief;
       keys.textContent = `Round ${m.roundNo} of ${m.rounds}. ` + (body.classList.contains('touch') ? 'Left thumb walks, right thumb looks. Use is your click.' : G.keys);
-      $('brief').classList.add('on');
+      if (room?.phase === 'intro') $('brief').classList.add('on');
+      return drawn;
     });
     lastCount = 9;
   }
@@ -165,6 +180,7 @@ function onState(m) {
   view.info.lamps = room.players.map((p) => [LAMPS[p.look[0]][1], !!(m.p.find((r) => r[0] === p.id)?.[11] & 1)]);
   view.info.tally = state?.score ? room.players.map((p) => state.score[p.id] ?? 0) : null;
   const mine = m.p.find((r) => r[0] === me);
+  allOut = room.phase === 'play' && room.players.every((p) => p.bot || !((m.p.find((r) => r[0] === p.id)?.[11] ?? 0) & 1));
   if (mine) {
     if (room.phase === 'intro') spawnYaw = GAMES[room.game].face ?? (mine[3] > 0 ? 0 : Math.PI);
     if (!dead) pilot.correct(mine, world());
@@ -227,10 +243,10 @@ function onEvent(ev, m) {
 const FATES = { crush: ['The press closed on you', 'was crushed in the press'], last: ['You lost, so you were shot', 'lost, and was shot'], mines: ['You stepped on a mine', 'stepped on a mine'], grinder: ['The grinder caught you', 'was caught by the grinder'], fall: ['You fell', 'fell'] };
 function cue(name, d) {
   if (!room) return;
-  const [vol, pan] = d.mine ? [1, 0] : near(undefined, 1, d);
+  const [vol, pan] = d.mine ? [1, 0] : near(undefined, name === 'shot' ? 1.5 : 1, d);
   if (name === 'dark') { timers.push(setTimeout(() => { if (dead && view.mode === 'first') securityCamera(); }, 420)); return; }
   sound(DEATH_SOUND[name] || name, vol, pan);
-  if (d.mine && name !== 'sentry' && name !== 'lock') { view.pain = 1; view.shake = 1; }
+  if (d.mine && name !== 'sentry' && name !== 'rack') { view.pain = 1; view.shake = 1; }
   if (name !== d.how) return; // the rest is for the moment it happens
   if (d.mine && ['shot', 'gunned', 'blast'].includes(name)) sound('ringing');
   const g = room.game, fate = d.ev.last ? FATES.last : name === 'crush' ? FATES.crush : g === 'mines' ? FATES[name === 'grind' ? 'grinder' : 'mines'] : GAMES[g]?.fate || FATES.fall;
@@ -258,7 +274,7 @@ function drawHud() {
 }
 
 // ---- main loop ----
-let last = performance.now(), spent = 0, drawn = 0, calm = 0, patience = 10, best = 1, shoveAt = 0, leverBefore = false, airBefore = false;
+let shown = null, faults = 0, last = performance.now(), spent = 0, drawn = 0, calm = 0, patience = 10, best = 1, shoveAt = 0, leverBefore = false, airBefore = false;
 function readAll() {
   const i = read();
   if (i.b & BTN.act && !leverBefore) {
@@ -284,12 +300,14 @@ function tick() {
     write('prompt', !p ? '' : close ? `${key} to ${p.ready ? 'release' : 'pull'} your lever` : p.ready ? 'Waiting for the others' : `Find the lever with your name on it, on the ${lx < 0 ? 'left' : 'right'} wall`);
   } else {
     const p = room?.phase === 'play' && !dead && pilot && state && GAMES[room.game].hint?.(state, { ...pilot.body, id: me });
-    write('prompt', p || '');
+    const next = isSolo && $('report').classList.contains('on') && view.info.left < (room?.phase === 'final' ? 7.4 : 4.4), key = body.classList.contains('touch') ? 'Tap Use' : 'Space or click';
+    write('prompt', p || (allOut && view.mode === 'cctv' ? `${key} to skip to the result` : next ? `${key} to go on` : ''));
   }
   drawHud();
   if (view.mode === 'cctv') write('cam', `Camera 2   ${new Date().toTimeString().slice(0, 8)}`);
   view.info.wave = view.fly?.t;
-  view.frame(now, dt, pilot, state);
+  if (!room || ['lobby', 'launch'].includes(room.phase)) shown = null; else if (view.roomId === room.game) shown = state; // while the doors close, the old room must not be given the next game's state
+  try { view.frame(now, dt, pilot, shown); } catch (e) { if (!faults++) console.error(e); } // one bad picture must not stop the game
   for (const s of view.steps) sound('step', ...near(s.id, s.id === me ? 0.4 : 0.6));
   if (!document.hidden && raw < 0.1) { spent += raw; drawn++; } // single long pauses don't count
   if (drawn >= 45) {
@@ -304,7 +322,7 @@ function tick() {
 }
 // Trade resolution, then detail, for a steady picture.
 function slower(mean) {
-  if (view.scale > 0.6) { view.scale = Math.max(0.55, view.scale * Math.max(0.75, Math.min(0.92, Math.sqrt(0.0155 / mean)))); view.resize(); } else if (settings.auto && settings.quality !== 'low') setDetail(settings.quality === 'high' ? 'medium' : 'low', 0.85);
+  if (view.scale > 0.6) { view.scale = Math.max(0.55, view.scale * Math.max(0.75, Math.min(0.92, Math.sqrt(0.0155 / mean)))); view.resize(); } else if (settings.auto && settings.quality !== 'low') { if (room) tooSlow = true; else setDetail('low', 0.85); }
 }
 function setDetail(q, scale = 1) { best = 1; settings.quality = q; view.scale = scale; view.setQuality(); drawSettings(); }
 
@@ -339,10 +357,34 @@ $('quality').onclick = (e) => { if (!e.target.dataset.v) return; const v = e.tar
 function openPause() { if ($('pause').open) return; $('pauseTitle').textContent = room ? 'Paused' : 'Settings'; $('pause').showModal(); link?.pause?.(true); }
 $('pause').addEventListener('close', () => link?.pause?.(false)); // solo shifts stop while the menu is open
 
+// ---- choosing games ----
+let picks = load('s9-picks', { list: [] }).list, pickFor = 'solo';
+picks = Array.isArray(picks) ? picks.filter((id) => Object.hasOwn(GAMES, id)) : [];
+const asked = new URLSearchParams(location.search).get('game');
+if (Object.hasOwn(GAMES, asked || '')) picks = [asked]; // an address ending in ?game=belts arrives with that one chosen
+function drawPicks() {
+  const extra = Object.keys(GAMES).filter((id) => !GAME_IDS.includes(id)), n = picks.length, words = n ? `${n} game${n > 1 ? 's' : ''}` : '5 random games';
+  const button = (id) => {
+    const b = document.createElement('button');
+    b.append(document.createElement('i'), GAMES[id].title);
+    b.title = GAMES[id].brief;
+    b.setAttribute('aria-pressed', picks.includes(id));
+    b.onclick = () => { picks = picks.includes(id) ? picks.filter((k) => k !== id) : [...picks, id]; save('s9-picks', { list: picks }); const at = [...$('picker').querySelectorAll('button')].indexOf(b); drawPicks(); $('picker').querySelectorAll('button')[at].focus(); };
+    return b;
+  };
+  $('picker').replaceChildren(...GAME_IDS.map(button), Object.assign(document.createElement('h3'), { textContent: 'Extra games' }), ...extra.map(button));
+  $('pickNote').textContent = n ? 'Each one you chose is played once.' : 'Tap the games you want, or start with 5 at random.';
+  $('pickAll').lastChild.textContent = n ? 'Clear' : 'Select all 15';
+  $('pickDone').lastChild.textContent = pickFor === 'solo' ? `Start ${words}` : 'Done';
+  $('crewGames').textContent = `Games in your room: ${words}`;
+}
+
 const ACTIONS = {
-  solo: () => begin(null), crew() { $('error').textContent = ''; show('crew'); }, locker() { drawParts(); show('locker'); }, menu: () => show('menu'),
+  solo() { pickFor = 'solo'; drawPicks(); show('pick'); }, pickCrew() { pickFor = 'crew'; drawPicks(); show('pick'); },
+  pickAll() { picks = picks.length ? [] : [...GAME_IDS]; save('s9-picks', { list: picks }); drawPicks(); },
+  pickDone() { if (pickFor === 'solo') begin(null); else show('crew'); }, crew() { $('error').textContent = ''; show('crew'); }, locker() { drawParts(); show('locker'); }, menu: () => show('menu'),
   settings: openPause, resume() { $('pause').close(); if (room) lock(); }, leave() { $('pause').close(); stop(); show('menu'); },
-  quick: () => begin({ t: 'quick' }), create: () => begin({ t: 'create' }),
+  quick: () => begin({ t: 'quick' }), create: () => begin({ t: 'create', games: picks }),
   botAdd: () => link?.send({ t: 'bots', n: 1 }), botDrop: () => link?.send({ t: 'bots', n: -1 }),
 };
 addEventListener('click', (e) => { unlock(); setLevel(settings.volume / 100); const b = e.target.closest('button'); if (!b) return; sound('button'); ACTIONS[b.dataset.act]?.(); });
@@ -350,6 +392,7 @@ $('name').value = profile.name;
 $('name').oninput = () => { profile.name = $('name').value.trim(); save('s9-profile', profile); };
 $('joinForm').onsubmit = (e) => { e.preventDefault(); const code = $('code').value.trim(); if (code.length !== 4) { $('error').textContent = 'Enter the 4-letter room code.'; return; } begin({ t: 'join', code }); };
 
+drawPicks();
 startInput({ look: view.look, settings, active: playing, menu: openPause });
 drawSettings();
 const invite = new URLSearchParams(location.search).get('room');
@@ -363,15 +406,14 @@ async function arrive() {
   addEventListener('pointerdown', stop);
   addEventListener('keydown', stop);
   await new Promise((r) => setTimeout(r, 60));
+  prepare();
   if (settings.auto) { // pick the detail this computer can draw smoothly, judging by the heaviest room
     const time = async () => { await view.warm(['loadtest']); return view.measure(); };
     let ms = await time();
     if (ms > 13 && settings.quality !== 'low') { setDetail('low'); ms = await time(); } else if (ms < 3.5 && !handheld) { setDetail('high'); ms = await time(); if (ms > 11) { setDetail('medium'); ms = 0; } }
     if (ms > 13) { view.scale = Math.max(0.6, Math.sqrt(13 / ms)); view.resize(); }
   }
-  const one = new URLSearchParams(location.search).get('game');
   await view.warm();
-  if (GAMES[one]) await view.warm([one]);
   best = view.scale;
   $('liftNote').textContent = 'Click to skip';
   const early = await Promise.race([skipped, new Promise((r) => setTimeout(r, Math.max(0, ride - (performance.now() - began)), false))]);

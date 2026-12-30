@@ -18,7 +18,9 @@ A first-person industrial party game for 2-4 players in the browser. The rooms, 
 
 ## The games
 
-A match is five rounds. Each round is a different game, in random order. Three points for first, two for second, one for third.
+A shift is five random games. Or choose your own: **Solo shift** opens the list, and for a private room it is under **Work with others**. Each game you choose is played once. Three points for first, two for second, one for third.
+
+Once every person is out, Space or a click skips to the result.
 
 | Game | What to do |
 |---|---|
@@ -38,11 +40,9 @@ A match is five rounds. Each round is a different game, in random order. Three p
 | **Steam lungs** | Hold to breathe in, let go in the green band. Dead centre counts double and shakes the leader's gauge. |
 | **Blueprint** | Memorise a shape, then knock the same pieces out of your own block. |
 
-**Losing kills you.** Each game does it in its own way: the train, a mine, a blade, the furnace, or a gun that drops from the ceiling. If a round ends on points, everyone who did not win or reach safety is shot. You see it through your own eyes, then watch the rest on a security camera. Turning off head movement in Settings makes it calmer.
+**Losing kills you.** Each game does it in its own way: the train, a mine, a blade, the furnace, or a shotgun that comes down from the ceiling. If a round ends on points, everyone who did not win or reach safety is shot. You see it through your own eyes, then watch the rest on a security camera. Turning off head movement in Settings makes it calmer.
 
-To practise one game, add its id to the address and start a solo shift, for example `?game=freight` (`loadtest`, `freight`, `mines`, `hotcore`, `ricochet`, `scrapfall`, `badbatch`, `loading`, `turret`, `assembly`, `escalator`, `sorting`, `canteen`, `lungs`, `blueprint`).
-
-Eight earlier, simpler games no longer come up in a match but can still be played the same way: `blowoff`, `sweeper`, `fuserun`, `belts`, `searchlight`, `weightlimit`, `powergrid`, `colourcall`. The two lists are in `shared/games/index.js`.
+Eight earlier, simpler games are in the list under Extra games. An address ending in, for example, `?game=freight` opens with that game already chosen. The two lists are in `shared/games/index.js`.
 
 ## Code
 

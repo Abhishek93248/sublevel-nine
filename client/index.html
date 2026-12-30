@@ -24,11 +24,20 @@
     <button data-act="locker"><i></i>Your locker</button>
     <button data-act="settings"><i></i>Settings</button>
   </section>
+  <section class="plate" id="pick">
+    <h2>Choose games</h2>
+    <p id="pickNote"></p>
+    <div id="pickBox"><div id="picker"></div></div>
+    <button data-act="pickAll" id="pickAll"><i></i>Select all</button>
+    <button data-act="pickDone" id="pickDone"><i></i>Start</button>
+    <button data-act="menu" class="minor">Back</button>
+  </section>
   <section class="plate" id="crew">
     <h2>Work with others</h2>
     <label>Name <input id="name" maxlength="12" autocomplete="off" placeholder="Worker"></label>
     <button data-act="quick"><i></i>Join any crew</button>
     <button data-act="create"><i></i>Open a private room</button>
+    <button data-act="pickCrew"><i></i><span id="crewGames"></span></button>
     <form id="joinForm"><label>Room code <input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD"></label><button type="submit"><i></i>Join</button></form>
     <p id="error" role="alert"></p>
     <button data-act="menu" class="minor">Back</button>

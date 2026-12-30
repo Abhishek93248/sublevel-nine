@@ -14,14 +14,18 @@ const num = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) :
 
 export const cleanLook = (look) => LOOK_SIZES.map((size, i) => (Number.isInteger(look?.[i]) && look[i] >= 0 && look[i] < size ? look[i] : 0));
 
+export const cleanGames = (list) => (Array.isArray(list) ? [...new Set(list)].filter((id) => typeof id === 'string' && Object.hasOwn(GAMES, id)) : []);
+
 export class Room {
   static nextId = 1;
 
-  constructor(code, { open = false, every = 1, only } = {}) {
-    Object.assign(this, { code, open, every, only, bag: [], members: [], phase: 'lobby', t: 0, clock: 0, steps: 0, game: null, roundNo: 0, results: null, events: [] });
+  constructor(code, { open = false, every = 1, only, games } = {}) {
+    Object.assign(this, { games: cleanGames(games), // chosen by hand: each is played once; none chosen: five at random
+      code, open, every, only, bag: [], members: [], phase: 'lobby', t: 0, clock: 0, steps: 0, game: null, roundNo: 0, results: null, events: [] });
   }
 
   get humans() { return this.members.filter((m) => m.send); }
+  get rounds() { return this.games.length || ROUNDS; }
   get host() { return this.humans[0]?.id; }
   get joinable() { return this.phase === 'lobby' && this.humans.length < MAX_PLAYERS; }
 
@@ -64,7 +68,7 @@ export class Room {
 
   announce() {
     this.broadcast({
-      t: 'room', code: this.code, open: this.open, phase: this.phase, host: this.host, left: r3(this.t), roundNo: this.roundNo, rounds: ROUNDS,
+      t: 'room', code: this.code, open: this.open, phase: this.phase, host: this.host, left: r3(this.t), roundNo: this.roundNo, rounds: this.rounds, games: this.games,
       game: this.game?.constructor.id, results: this.results,
       players: this.members.map(({ id, slot, name, look, score, bot, ready }) => ({ id, slot, name, look, score, bot, ready })),
     });
@@ -78,6 +82,7 @@ export class Room {
       }
       if (m.queue.length > 24) m.queue.splice(0, m.queue.length - 24);
     }
+    if (msg.t === 'games' && m.id === this.host && this.phase === 'lobby') { this.games = cleanGames(msg.list); this.bag = []; this.announce(); }
     if (msg.t === 'bots' && m.id === this.host && this.phase === 'lobby') {
       if (msg.n > 0) { if (this.members.length < MAX_PLAYERS) this.add({}); } else {
         const i = this.members.findLastIndex((x) => x.bot);
@@ -96,8 +101,9 @@ export class Room {
   go(phase, t = 0) { this.phase = phase; this.t = t; this.announce(); }
 
   startRound() {
+    this.rush = false;
     if (!this.bag.length) { // every game once, in random order, before any comes back
-      this.bag = [...GAME_IDS];
+      this.bag = this.games.length ? [...this.games] : [...GAME_IDS];
       for (let i = this.bag.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]]; }
     }
     const G = GAMES[this.only] || GAMES[this.bag.pop()];
@@ -191,10 +197,17 @@ export class Room {
     if (m.idle > 20 && free && m.alive) { movePlayer(m, { f: 0, s: 0, yaw: m.yaw, b: 0 }, this.world); m.credit = 0; } // connection stalled: gravity still applies
   }
 
+  // Nobody has to sit and watch: with every person out, a press plays the rest at once; alone, a press moves on from the results.
+  hurry() {
+    if (this.phase === 'play') { if (this.steps - (this.lastOut || 0) > 150 && !this.humans.some((m) => m.alive)) this.rush = true; } else if ((this.phase === 'end' || this.phase === 'final') && this.humans.length === 1 && this.t < TIMES[this.phase] - 3.5) this.t = 0;
+  }
+
   apply(m, i, free) {
     m.yaw = i.yaw;
     m.pitch = i.pitch;
-    const pressed = i.b & BTN.act;
+    const pressed = i.b & BTN.act, any = i.b & (BTN.act | BTN.jump);
+    if (any && !m.heldAny && m.send) this.hurry();
+    m.heldAny = !!any;
     if (free && m.alive) {
       if (this.phase === 'play') this.game.input?.(m, i);
       if (pressed && !m.held) this.act(m);
@@ -223,21 +236,39 @@ export class Room {
       this.spread();
       if (this.phase === 'play') {
         this.game.step();
+        if (this.game.events.some((e) => e.e === 'out' && this.humans.some((m) => m.id === e.id))) this.lastOut = this.steps;
         if (this.game.events.length) this.events.push(...this.game.events.splice(0));
-        if (this.game.over) this.endRound();
+        if (this.game.over) this.endRound(); else if (this.rush) this.runOn();
       } else if (this.phase !== 'lobby') {
         this.t -= STEP;
         if (this.t <= 0) this.next();
       }
       if (this.steps % (this.every * 2) === 0) send = true;
     }
-    if (send) this.sendState();
+    if (send && !this.rush) this.sendState();
+  }
+
+  // Plays on without showing it, a slice at a time so other rooms are not held up. Only the last to go are seen going.
+  runOn() {
+    const began = performance.now();
+    while (!this.game.over && performance.now() - began < 6) {
+      for (const m of this.members) if (m.bot) this.stepMember(m);
+      this.spread();
+      this.game.step();
+      const outs = this.game.events.splice(0).filter((e) => e.e === 'out');
+      if (outs.length) this.lastSeen = outs;
+    }
+    if (!this.game.over) return;
+    this.events.push(...(this.lastSeen || []));
+    this.lastSeen = null;
+    this.rush = false;
+    this.endRound();
   }
 
   next() {
     if (this.phase === 'launch') this.startRound();
     else if (this.phase === 'intro') this.go('play');
-    else if (this.phase === 'end') { if (this.roundNo < ROUNDS && this.members.length > 1) this.startRound(); else this.go('final', TIMES.final); } else if (this.phase === 'final') this.toLobby();
+    else if (this.phase === 'end') { if (this.roundNo < this.rounds && this.members.length > 1) this.startRound(); else this.go('final', TIMES.final); } else if (this.phase === 'final') this.toLobby();
   }
 
   sendState() {

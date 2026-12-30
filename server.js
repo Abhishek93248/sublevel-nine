@@ -75,7 +75,7 @@ function findRoom(m) {
     if (waiting[0]) return waiting[0];
   }
   if (rooms.size >= 50) return 'Too many rooms are open right now.';
-  return openRoom({ open: m.t === 'quick' });
+  return openRoom({ open: m.t === 'quick', games: m.t === 'create' ? m.games : [] });
 }
 
 const wss = new WebSocketServer({ server, maxPayload: 1024 });

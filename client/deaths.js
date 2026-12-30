@@ -7,13 +7,13 @@ import { bake, block, group, hoop, joint, put, tube } from './parts.js';
 import { burst, glow, haze, many } from './rooms/kit.js';
 
 const { PI } = Math, UP = new THREE.Vector3(0, 1, 0);
-export const LEAD = 1.15; // seconds between the gun coming down and the shot
+export const LEAD = 1.65; // seconds between the gun coming down and the shot
 const ease = (k) => { const c = Math.max(0, Math.min(1, k)); return c * c * (3 - 2 * c); };
 const DROPS = 110, GUNS = 3, STAINS = 8;
 // How each death moves. fling: [speed, lift, extra turns]; held: seconds on their feet before they go down;
 // dark: when your own view goes black; blood: how much; sink: pulled down through the floor
 const KINDS = {
-  shot: { lead: LEAD, dark: 1.5, blood: 26, spark: ['#ffe2a0', '#ff8a2a'] },
+  shot: { lead: LEAD, fling: [3.4, 3, 0], dark: 1.5, blood: 26, spark: ['#ffe2a0', '#ff8a2a'] },
   gunned: { fling: [2.2, 4, 0], dark: 1.4, blood: 26, spark: ['#ffe2a0', '#ff8a2a'] },
   blast: { fling: [4.5, 7.5, 1], dark: 1.5, blood: 40, spark: ['#ff7a1c', '#ffe0a0', '#6a5a4a'] },
   hit: { fling: [15, 5, 1], dark: 1.1, blood: 34 },
@@ -66,7 +66,8 @@ export class Deaths {
       d.gun = this.guns.find((g) => !g.busy);
       if (d.gun) { // in front of them, or wherever there is room for it
         d.gun.busy = true;
-        const spot = [0, 0.8, -0.8, PI].map((a) => { const c = Math.cos(a), s = Math.sin(a); return [d.x + (fx * c - fz * s) * 1.95, d.z + (fx * s + fz * c) * 1.95]; }).find(([x, z]) => Math.abs(x) < 6.9 && Math.abs(z) < 8.9) || [d.x * 0.7, d.z * 0.7];
+        const open = ([x, z]) => Math.abs(x) < 7 && Math.abs(z) < 9 && !world.boxes.some(([bx, bz, hx, hz]) => [0.45, 1].some((k) => Math.abs(d.x + (x - d.x) * k - bx) < hx + 0.35 && Math.abs(d.z + (z - d.z) * k - bz) < hz + 0.35));
+        const spots = [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.5, -2.5, PI].map((a) => { const c = Math.cos(a), s = Math.sin(a); return [d.x + (fx * c - fz * s) * HOLD, d.z + (fx * s + fz * c) * HOLD]; }), spot = spots.find(open) || spots.find(([x, z]) => Math.abs(x) < 7 && Math.abs(z) < 9) || spots[0];
         [d.gx, d.gz] = spot;
         d.fired = 0;
       }
@@ -99,21 +100,22 @@ export class Deaths {
     const { kind } = d, y = d.y + 1.3;
     d.struck = true;
     this.cue(d.how, d);
-    if (d.gun) { d.fired = 1; if (puff) burst(puff, d.gun.tip.x, d.gun.tip.y, d.gun.tip.z, 14, 2.5, ['#ffe2a0', '#ff8a2a'], 0.35); }
+    if (d.gun) { d.fired = 1; this.light = 1; if (puff && !d.mine) burst(puff, d.gun.tip.x, d.gun.tip.y, d.gun.tip.z, 12, 2.2, ['#ffe2a0', '#ff8a2a'], 0.3); }
     if (d.mine && ['shot', 'gunned', 'blast'].includes(d.how)) this.flash = 1;
     if (kind.blood) this.spill(d.x, y, d.z, kind.blood, d.how === 'crush' ? 4 : 3, d.dx, d.dz);
     if (kind.spark && puff && !d.mine) burst(puff, d.x, y + 0.4, d.z, 20, d.how === 'blast' ? 7 : 3.5, kind.spark, 0.5);
   }
 
   update(dt, people, puff) {
-    this.flash = Math.max(0, this.flash - dt * 4.5);
+    this.flash = Math.max(0, this.flash - dt * 5.5);
+    this.light = Math.max(0, (this.light || 0) - dt * 11); // the shot lights up the whole room for a moment
     for (const d of this.list.values()) {
       const was = d.t, { kind } = d;
       d.t += dt;
       d.ox *= Math.exp(-14 * dt); d.oz *= Math.exp(-14 * dt);
       if (kind.lead) {
         if (d.ev.wait && was < -kind.lead && d.t >= -kind.lead) this.cue('sentry', d);
-        for (const at of [-0.62, -0.42, -0.26, -0.13]) if (was < at && d.t >= at) this.cue('lock', d);
+        if (was < 0.82 - kind.lead && d.t >= 0.82 - kind.lead) this.cue('rack', d);
       }
       if (d.t >= 0 && !d.struck) this.strike(d, puff);
       if (d.struck) this.move(d, dt, puff);
@@ -128,7 +130,7 @@ export class Deaths {
         d.tall = 1.62 - (0.92 - body.hips.position.y);
       }
     }
-    for (const g of this.guns) { const d = [...this.list.values()].find((q) => q.gun === g); g.update(dt, d); if (d && !g.root.visible && d.t > 1) { d.gun = null; g.busy = false; } }
+    for (const g of this.guns) { const d = [...this.list.values()].find((q) => q.gun === g); g.update(dt, d, puff); if (d && !g.root.visible && d.t > 1) { d.gun = null; g.busy = false; } }
     this.liquid(dt);
   }
 
@@ -198,7 +200,7 @@ export class Deaths {
   camera(d, cam, look, motion, now) {
     const { kind, t } = d, turn = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ');
     if (d.gun && t < 0.1) { // you cannot look away from it
-      const g = d.gun.tip, dx = g.x - d.x, dz = g.z - d.z, yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(g.y - d.y - 1.62, Math.hypot(dx, dz)), k = 0.16;
+      const g = d.gun.tip, dx = g.x - d.x, dz = g.z - d.z, yaw = Math.atan2(-dx, -dz), pitch = Math.atan2(g.y + 0.1 - d.y - 1.62, Math.hypot(dx, dz)), k = t < -0.9 ? 0.12 : 0.2;
       look.yaw += Math.atan2(Math.sin(yaw - look.yaw), Math.cos(yaw - look.yaw)) * k;
       look.pitch += (pitch - look.pitch) * k;
     }
@@ -215,55 +217,79 @@ export class Deaths {
 }
 const unit = (x, z) => { const r = Math.hypot(x, z) || 1; return [x / r, z / r]; };
 
-// The gun: a telescopic arm through the ceiling, a cradle that finds you, and a red eye.
-const lit = (m, glows) => Object.assign(m.clone(), { emissive: new THREE.Color(glows), emissiveIntensity: 0.55, userData: m.userData }); // readable against a dark ceiling
+// The gun: a pump shotgun in a steel claw, on an arm that comes down through the ceiling.
+const lit = (m, glows, k = 0.55) => Object.assign(m.clone(), { emissive: new THREE.Color(glows), emissiveIntensity: k, userData: m.userData }); // readable against a dark ceiling
+const over = (k, s = 1.9) => { const c = Math.max(0, Math.min(1, k)) - 1; return 1 + (s + 1) * c ** 3 + s * c * c; }; // arrives, goes a little past, settles
+const HOLD = 1.62, SIZE = 1.2, MUZZLE = -1.12;
 function sentry(parent) {
-  const root = joint(parent), arm = joint(root), low = 2.3, high = 7.7;
+  const root = joint(parent), arm = joint(root), high = 8.4;
   root.visible = false;
-  put(arm, tube(0.075, 0.075, 2.4, 14), M.steel, 0, 1.45, 0);
-  put(arm, tube(0.12, 0.12, 2.6, 14), M.rust, 0, 3.4, 0);
-  for (const y of [2.2, 2.7]) put(arm, tube(0.16, 0.16, 0.08, 14), M.ochre, 0, y, 0);
-  put(arm, tube(0.17, 0.2, 0.16, 18), M.black, 0, 0.27, 0);
+  const gunmetal = lit(M.steel, '#33363a', 0.5), dark = lit(M.black, '#17181a', 0.8), wood = new THREE.MeshStandardMaterial({ color: '#7a4220', roughness: 0.45, emissive: '#3a1a08', emissiveIntensity: 0.6 }), paint = lit(M.ochre, '#5a3a10', 0.5);
+  // arm, straight above the wrist
+  put(arm, tube(0.09, 0.09, 2.2, 16), gunmetal, 0, 1.55, 0);
+  put(arm, tube(0.15, 0.15, 3, 16), M.rust, 0, 3.7, 0);
+  for (const y of [2.25, 2.6]) put(arm, tube(0.2, 0.2, 0.1, 16), paint, 0, y, 0);
+  for (const s of [-1, 1]) { put(arm, tube(0.022, 0.022, 1.9, 8), dark, s * 0.13, 1.5, 0.05); put(arm, block(0.06, 0.36, 0.2, 0.02), paint, s * 0.14, 0.34, 0); }
+  put(arm, block(0.36, 0.14, 0.26, 0.03), paint, 0, 0.5, 0);
   bake(arm);
-  const cradle = joint(arm), head = joint(cradle);
-  for (const s of [-1, 1]) put(cradle, block(0.05, 0.4, 0.16, 0.015), M.ochre, s * 0.2, 0.05, 0);
-  put(cradle, block(0.45, 0.06, 0.18, 0.015), M.ochre, 0, 0.23, 0);
-  bake(cradle);
-  put(head, block(0.28, 0.26, 0.62, 0.03), lit(M.ochre, '#7a4f1a'), 0, 0, 0.05);
-  put(head, block(0.2, 0.1, 0.4, 0.02), M.black, 0, 0.17, 0.05);
-  put(head, tube(0.13, 0.13, 0.2, 18), M.steel, 0, -0.18, 0.12, 0, 0, PI / 2);
-  put(head, tube(0.045, 0.055, 0.7, 14), lit(M.steel, '#4a4540'), 0, 0, -0.55, PI / 2);
-  for (let i = 0; i < 3; i++) put(head, hoop(0.062, 0.014, 16), M.steel, 0, 0, -0.38 - i * 0.14);
-  bake(head);
-  const eye = put(head, new THREE.SphereGeometry(0.05, 12, 10), glow('#ff3a1c'), 0, 0.17, -0.17), ring = put(head, hoop(0.075, 0.012, 24), glow('#ff5a2a'), 0, 0, -0.9), beam = put(root, new THREE.CylinderGeometry(0.004, 0.004, 1, 5).rotateX(PI / 2), haze('#ff2a12', 0.7)), fire = put(head, new THREE.SphereGeometry(0.2, 10, 8), haze('#ffd27a', 1), 0, 0, -1.05);
-  for (const m of [eye, ring, beam, fire]) m.castShadow = m.receiveShadow = false;
-  const tip = new THREE.Vector3(), aim = new THREE.Vector3(), flat = new THREE.Vector3();
-  let kick = 0;
-  const gun = {
+  const turn = joint(arm), gun = joint(turn), g = group(gun);
+  gun.scale.setScalar(SIZE);
+  put(g, tube(0.055, 0.055, 0.34, 16), gunmetal, 0, 0.12, 0.02, 0, 0, PI / 2); // wrist
+  for (const s of [-1, 1]) { put(g, block(0.025, 0.24, 0.15, 0.008), paint, s * 0.066, 0.03, 0.02); put(g, tube(0.018, 0.018, 0.03, 8), gunmetal, s * 0.085, -0.05, 0.02, 0, 0, PI / 2); }
+  put(g, block(0.085, 0.14, 0.42, 0.018), gunmetal, 0, 0, 0); // receiver, ejection port, trigger
+  put(g, block(0.006, 0.05, 0.13, 0.002), dark, 0.044, 0.025, -0.04);
+  put(g, hoop(0.05, 0.008, 18, PI), gunmetal, 0, -0.07, 0.1, 0, PI / 2, PI);
+  put(g, block(0.012, 0.05, 0.014, 0.004), dark, 0, -0.085, 0.1);
+  put(g, tube(0.033, 0.036, 0.94, 20, true), gunmetal, 0, 0.032, -0.65, PI / 2); // barrel, magazine, rib and bead
+  put(g, tube(0.029, 0.029, 0.78, 16), gunmetal, 0, -0.038, -0.57, PI / 2);
+  put(g, tube(0.034, 0.034, 0.035, 16), dark, 0, -0.038, -0.965, PI / 2);
+  put(g, hoop(0.034, 0.007, 22), gunmetal, 0, 0.032, MUZZLE);
+  put(g, block(0.05, 0.085, 0.03, 0.006), gunmetal, 0, -0.003, -0.9);
+  put(g, block(0.012, 0.012, 0.86, 0.003), dark, 0, 0.07, -0.62);
+  put(g, new THREE.SphereGeometry(0.011, 10, 8), glow('#d8b46a'), 0, 0.083, -1.08);
+  put(g, block(0.055, 0.075, 0.2, 0.025), wood, 0, -0.045, 0.29, 0.35); // grip and stock
+  put(g, block(0.058, 0.13, 0.36, 0.028), wood, 0, -0.105, 0.52, 0.16);
+  put(g, block(0.06, 0.15, 0.025, 0.01), dark, 0, -0.135, 0.71, 0.16);
+  bake(g);
+  const bore = put(gun, new THREE.CircleGeometry(0.031, 22), glow('#000000'), 0, 0.032, MUZZLE + 0.012, 0, PI);
+  const pump = joint(gun, 0, -0.03, -0.62);
+  put(pump, tube(0.052, 0.052, 0.27, 18), wood, 0, 0, 0, PI / 2);
+  for (let i = -4; i <= 4; i++) put(pump, hoop(0.052, 0.0055, 18), dark, 0, 0, i * 0.028);
+  bake(pump);
+  // muzzle flash: a hot core, a cone and a ragged star
+  const flash = joint(gun, 0, 0.032, MUZZLE), hot = haze('#fff4d0', 1), fire = haze('#ffb040', 0.85);
+  put(flash, new THREE.SphereGeometry(0.1, 12, 8), hot);
+  put(flash, new THREE.ConeGeometry(0.17, 0.85, 14, 1, true).rotateX(PI / 2), fire, 0, 0, -0.4);
+  put(flash, new THREE.ConeGeometry(0.08, 0.6, 12, 1, true).rotateX(PI / 2), hot, 0, 0, -0.3);
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * PI * 2, l = 0.35 + (i % 2) * 0.2; put(flash, new THREE.ConeGeometry(0.045, l, 6, 1, true).translate(0, l / 2, 0), fire, 0, 0, -0.04, -0.35, 0, a); }
+  flash.traverse((o) => { o.castShadow = o.receiveShadow = false; });
+  bore.castShadow = false;
+  const tip = new THREE.Vector3();
+  let since = 9;
+  return {
     root, tip, busy: false,
-    update(dt, d) {
-      root.visible = !!d && d.t > -LEAD && d.t < 1.7;
-      if (!root.visible) { kick = 0; return; }
-      if (d.fired) { d.fired = 0; kick = 1; }
-      kick = Math.max(0, kick - dt * 5);
-      const down = d.t < 0.9 ? ease((d.t + LEAD) / 0.5) : 1 - ease((d.t - 0.9) / 0.7);
+    update(dt, d, puff) {
+      root.visible = !!d && d.t > -LEAD && d.t < 2;
+      if (!root.visible) { since = 9; return; }
+      if (d.fired) { d.fired = 0; since = 0; }
+      since += dt;
+      const u = d.t + LEAD, leave = ease((d.t - 0.95) / 0.8), base = d.base + 2.16;
+      const kick = since < 0.03 ? 0 : since < 0.065 ? (since - 0.03) / 0.035 : Math.exp(-(since - 0.065) * 5.5) * Math.cos((since - 0.065) * 8);
       root.position.set(d.gx, 0, d.gz);
-      arm.position.y = high + (low + d.base - high) * down;
-      aim.set(d.x, d.base + (d.mine ? 1.4 : 1.7), d.z); // in your own view the beam meets your chest, not your eye
-      flat.set(d.x - d.gx, 0, d.z - d.gz);
-      cradle.rotation.y = Math.atan2(-flat.x, -flat.z) + (1 - ease((d.t + LEAD) / 0.75)) * 2.4;
-      head.rotation.x = Math.atan2(aim.y - arm.position.y, flat.length()) + kick * 0.16;
-      head.position.z = kick * 0.12;
+      arm.position.y = high + (base - high) * over(u / 0.42, 0.9) * (1 - leave) + Math.max(0, kick) * 0.05;
+      const dx = d.x - d.gx, dz = d.z - d.gz, far = Math.hypot(dx, dz), up = over((u - 0.36) / 0.4, 1.5);
+      turn.rotation.y = Math.atan2(-dx, -dz) + (1 - ease((u - 0.1) / 0.6)) * 1.5;
+      gun.rotation.x = -1.45 * (1 - up) + Math.atan2(d.base + 1.58 - base, far) * up + kick * 0.5 - leave * 0.9;
+      gun.rotation.z = (1 - up) * 0.5 + kick * 0.05;
+      gun.position.z = kick * 0.3;
+      const back = u < 0.98 ? ease((u - 0.86) / 0.1) : 1 - ease((u - 1.06) / 0.1); // racking it
+      pump.position.z = -0.62 + back * 0.19;
+      gun.position.y = -Math.sin(Math.max(0, Math.min(1, (u - 0.84) / 0.36)) * PI) * 0.03;
       root.updateMatrixWorld(true);
-      tip.set(0, 0, -0.95).applyMatrix4(head.matrixWorld);
-      const lit = d.t > -0.66 && d.t < 0;
-      beam.visible = lit;
-      if (lit) { beam.position.set((tip.x + aim.x) / 2 - d.gx, (tip.y + aim.y) / 2, (tip.z + aim.z) / 2 - d.gz); beam.scale.set(1, 1, tip.distanceTo(aim)); beam.lookAt(aim); }
-      fire.visible = kick > 0.45;
-      fire.scale.setScalar(0.6 + Math.random() * 0.9);
-      ring.material.color.set(d.t < -0.66 ? '#ffb03a' : '#ff2a12').multiplyScalar(1.6);
-      eye.visible = d.t < 0 ? Math.sin(d.t * 40) > -0.4 : true;
+      tip.set(0, 0.032, MUZZLE).applyMatrix4(gun.matrixWorld);
+      flash.visible = since < 0.075;
+      if (flash.visible) { flash.rotation.z = Math.random() * 6.3; flash.scale.setScalar(1.5 - since * 9); }
+      if (puff && since < 1.3 && Math.random() < dt * 34) puff(tip.x, tip.y, tip.z, (Math.random() - 0.5) * 0.25 + (since < 0.25 ? dx * 0.7 : 0), 0.35 + Math.random() * 0.3, (Math.random() - 0.5) * 0.25 + (since < 0.25 ? dz * 0.7 : 0), 0.9, '#8d8a84', 0.22);
     },
   };
-  return gun;
 }
