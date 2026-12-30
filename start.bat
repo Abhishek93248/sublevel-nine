@@ -1,0 +1,17 @@
+@echo off
+cd /d "%~dp0"
+where node >nul 2>nul
+if errorlevel 1 (
+  echo Node.js is not installed. Get the LTS version from https://nodejs.org and run this again.
+  pause
+  exit /b 1
+)
+if not exist node_modules\ws call npm install --omit=dev --no-audit --no-fund
+if not exist node_modules\ws (
+  echo Setup failed. Check your internet connection and run this again.
+  pause
+  exit /b 1
+)
+start "" http://localhost:3000
+node server.js
+pause
