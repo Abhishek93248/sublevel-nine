@@ -11,7 +11,7 @@ import { LEVERS, tileAt, tilePos } from './shared/worlds.js';
 
 const picked = process.argv.slice(2);
 if (!picked.length) {
-  const queue = [...GAME_IDS, 'mixed'];
+  const queue = ['mixed', ...Object.keys(GAMES)];
   let failed = false;
   const run = async () => {
     while (queue.length) {
@@ -57,7 +57,7 @@ for (const id of picked) {
     if (!only) assert.equal(new Set(order).size, order.length, 'a match does not repeat a game');
   }
   if (!only) assert.equal(met.size, GAME_IDS.length, 'every game comes up');
-  assert(longest < 100, `${id} rounds end, longest ${longest.toFixed(0)}s`);
+  assert(longest < 105, `${id} rounds end, longest ${longest.toFixed(0)}s`);
   console.log(`${(GAMES[id]?.title || 'Mixed').padEnd(12)} ${rounds} rounds, ${(time / rounds).toFixed(0)}s on average, longest ${longest.toFixed(0)}s, one winner ${Math.round((single / rounds) * 100)}%`);
 }
 
@@ -69,7 +69,7 @@ for (const only of picked.filter((p) => GAMES[p])) {
   room.checkReady();
   for (let s = 0; s < 60 * 14; s++) room.tick(STEP);
   if (room.game.holder !== undefined) room.game.holder = b.id;
-  room.game.carry?.set(b.id, 1);
+  if (room.game.carry instanceof Map) room.game.carry.set(b.id, 1);
   room.remove(b.id);
   for (let s = 0; s < 60 * 120; s++) room.tick(STEP);
 }

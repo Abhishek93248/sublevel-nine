@@ -257,7 +257,8 @@ export const inHall = (make) => () => {
     spectate: { pos: [X - 0.9, 5.3, Z - 1], look: [-0.8, -0.4, -1.6] },
     background: '#060807', fog: [11, 40],
     enter() { for (const s of hall.sets) s.group.visible = s === set; hall.mood(set); set.enter?.(); },
-    update(s, now, dt, info) { hall.update(set.update(s, now / 1000, dt, info), now, dt, info); },
+    event(e) { set.event?.(e); },
+    update(s, now, dt, info) { const out = set.update(s, now / 1000, dt, info); hall.update(out, now, dt, info); return out; }, // out.hud and out.shake are for the player's own screen
   };
 };
 const tint = (m, color) => { const k = m.clone(); k.color.set(color); k.userData.metres = m.userData.metres; return k; };

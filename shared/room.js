@@ -73,7 +73,7 @@ export class Room {
     if (msg.t === 'i' && Array.isArray(msg.a)) {
       for (const a of msg.a.slice(0, 8)) {
         if (!Array.isArray(a) || !Number.isInteger(a[0]) || a[0] <= (m.queue.at(-1)?.seq ?? m.seq)) continue;
-        m.queue.push({ seq: a[0], f: num(a[1], -1, 1), s: num(a[2], -1, 1), yaw: num(a[3], -1e4, 1e4), pitch: num(a[4], -1.5, 1.5), b: a[5] & 3 });
+        m.queue.push({ seq: a[0], f: num(a[1], -1, 1), s: num(a[2], -1, 1), yaw: num(a[3], -1e4, 1e4), pitch: num(a[4], -1.5, 1.5), b: a[5] & 7 });
       }
       if (m.queue.length > 24) m.queue.splice(0, m.queue.length - 24);
     }
@@ -141,7 +141,8 @@ export class Room {
         return;
       }
     }
-    if (m.shoveCool > 0 || !m.alive) return;
+    if (!m.alive || (this.phase === 'play' && this.game.act?.(m))) return; // the game may have its own use for the button
+    if (m.shoveCool > 0) return;
     m.shoveCool = MOVE.shoveWait;
     this.events.push({ e: 'shove', id: m.id });
     const fx = -Math.sin(m.yaw), fz = -Math.cos(m.yaw);
@@ -186,8 +187,9 @@ export class Room {
     m.pitch = i.pitch;
     const pressed = i.b & BTN.act;
     if (free && m.alive) {
+      if (this.phase === 'play') this.game.input?.(m, i);
       if (pressed && !m.held) this.act(m);
-      movePlayer(m, i, this.world);
+      if (m.alive) movePlayer(m, i, this.world);
     }
     m.held = !!pressed;
   }

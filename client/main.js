@@ -117,7 +117,7 @@ function onRoom(m) {
       const [title, text, keys] = $('brief').children;
       title.textContent = G.title;
       text.textContent = G.brief;
-      keys.textContent = `Round ${m.roundNo} of ${m.rounds}. ` + (body.classList.contains('touch') ? 'Left thumb walks, right thumb looks. Use shoves.' : 'Mouse to look, WASD to walk, Space to jump, click to shove.');
+      keys.textContent = `Round ${m.roundNo} of ${m.rounds}. ` + (body.classList.contains('touch') ? 'Left thumb walks, right thumb looks. Use is your click.' : G.keys);
       $('brief').classList.add('on');
     });
     lastCount = 9;
@@ -162,7 +162,7 @@ function onState(m) {
   view.info.tally = state?.score ? room.players.map((p) => state.score[p.id] ?? 0) : null;
   const mine = m.p.find((r) => r[0] === me);
   if (mine) {
-    if (room.phase === 'intro') spawnYaw = mine[3] > 0 ? 0 : Math.PI;
+    if (room.phase === 'intro') spawnYaw = GAMES[room.game].face ?? (mine[3] > 0 ? 0 : Math.PI);
     if (!dead) pilot.correct(mine, world());
   }
   for (const ev of m.ev) onEvent(ev, m);
@@ -171,9 +171,9 @@ function onState(m) {
 }
 
 const nameOf = (id) => room?.players.find((p) => p.id === id)?.name ?? 'Someone';
-function near(id, base = 1) { // loudness and direction of something another worker did
-  if (id === me || id === undefined) return [base, 0];
-  const a = view.people.get(id), c = view.camera.position;
+function near(id, base = 1, ev) { // loudness and direction of something another worker did
+  if (id === me || (id === undefined && ev?.x === undefined)) return [base, 0];
+  const a = id === undefined ? ev : view.people.get(id), c = view.camera.position;
   if (!a) return [base * 0.4, 0];
   const dx = a.x - c.x, dz = a.z - c.z, d = Math.hypot(dx, dz), yaw = view.look.yaw;
   return [base / (1 + d * 0.22), (dx * Math.cos(yaw) - dz * Math.sin(yaw)) / (d + 1)];
@@ -181,7 +181,21 @@ function near(id, base = 1) { // loudness and direction of something another wor
 let feedTimer = 0;
 function feed(text) { $('feed').textContent = text; clearTimeout(feedTimer); feedTimer = setTimeout(() => { $('feed').textContent = ''; }, 2600); }
 
+const TELL = { // what each thing that happens says to you, and to everyone else
+  finish: ['You made it', (n) => `${n} made it`], found: ['You have the injector. Jab someone!', (n) => `${n} has the injector. Run!`], empty: ['Nothing useful'], armed: ['Your nail gun is loaded', (n) => `${n} has a nail gun`],
+  gunner: ['You are on the gun', (n) => `${n} is on the gun`], hit: ['You were hit. Back to the start', (n) => `${n} was hit`], jam: ['Your arrows were turned red', (n) => `${n}'s arrows were turned red`], cough: ['You choked'], swap: [null, 'A lamp changed'],
+};
+const LOUD = ['swap', 'signal', 'train', 'open', 'press', 'found', 'jab', 'gunner', 'rule', 'rustle', 'watch', 'study', 'carve', 'judge', 'count', 'armed', 'jam', 'finish', 'hunt'];
+const NEARBY = ['ping', 'saw', 'clang', 'throw', 'thud', 'rummage', 'empty', 'fire', 'hit', 'stepup', 'slip', 'burn', 'pack', 'wrong', 'fork', 'eat', 'inhale', 'exhale', 'perfect', 'puffed', 'cough', 'chip'];
+const OWN = ['stepup', 'burn', 'pack', 'fork', 'eat', 'inhale', 'exhale', 'puffed']; // quiet when somebody else does it
 function onEvent(ev, m) {
+  view.event(ev);
+  if (LOUD.includes(ev.e)) sound(ev.e);
+  if (NEARBY.includes(ev.e)) sound(ev.e, ...near(ev.id, OWN.includes(ev.e) && ev.id !== me ? 0.25 : 1, ev));
+  if (TELL[ev.e]) { const [mine, other] = TELL[ev.e], text = ev.id !== undefined && ev.id === me ? mine : typeof other === 'function' ? other(nameOf(ev.id)) : other; if (text) feed(text); }
+  if (ev.e === 'gunner') { view.look.yaw = ev.id === me ? Math.PI : 0; view.look.pitch = ev.id === me ? -0.12 : 0; }
+  if (ev.e === 'fire' && ev.id === me) view.shake = Math.max(view.shake, 0.5);
+  if (['hit', 'wrong', 'slip', 'cough'].includes(ev.e) && ev.id === me) { view.pain = 1; view.shake = Math.max(view.shake, 0.6); }
   if (['show', 'dark', 'reset', 'warn', 'turn', 'arm', 'call', 'beam'].includes(ev.e)) sound(ev.e);
   if (ev.e === 'blast') { sound('blast'); view.shake = 0.6; }
   if (ev.e === 'boom') { sound('boom', ...near(ev.id, 1.6)); view.shake = 1; }
@@ -189,10 +203,10 @@ function onEvent(ev, m) {
   if (ev.e === 'spot' && ev.id === me) feed('Get out of the light');
   if (ev.e === 'beam') feed('Another beam');
   if (ev.e === 'strike') feed(ev.id === me ? 'Last there. One life left' : `${nameOf(ev.id)} was last`);
-  if (ev.e === 'pick' && ev.id === me) feed('Take it to the socket in your colour');
-  if (ev.e === 'spill' && ev.id === me) feed('You dropped your fuse');
-  if (ev.e === 'plug') feed(`${ev.id === me ? 'You have' : `${nameOf(ev.id)} has`} ${m.g?.score?.[ev.id] ?? ''} in`);
-  if (ev.e === 'pass') feed(ev.id === me ? 'You have the core. Shove someone!' : `${nameOf(ev.id)} has the core`);
+  if (ev.e === 'pick' && ev.id === me && room.game === 'fuserun') feed('Take it to the socket in your colour');
+  if (ev.e === 'spill' && ev.id === me) feed('You dropped it');
+  if (ev.e === 'plug' && !ev.quiet) feed(`${ev.id === me ? 'You have' : `${nameOf(ev.id)} has`} ${m.g?.score?.[ev.id] ?? ''} in`);
+  if (ev.e === 'pass') feed(ev.id === me ? room.game === 'hotcore' ? 'You have the core. Throw it!' : 'You have it' : `${nameOf(ev.id)} has the core`);
   if (ev.e === 'drop') { sound('drop'); view.shake = 0.85; }
   if (ev.e === 'lever') sound('lever', ...near(ev.id));
   if (ev.e === 'shove') { sound('shove', ...near(ev.id)); if (ev.id !== me) view.people.get(ev.id)?.body.shove(); }
@@ -203,6 +217,24 @@ function onEvent(ev, m) {
     sound('out', ...near(ev.id));
     if (ev.id === me) { dead = true; view.alive = false; feed(fate[0]); timers.push(setTimeout(() => { if (dead) securityCamera(); }, 450)); } else feed(`${nameOf(ev.id)} ${fate[1]}`);
   }
+}
+
+// ---- your own gauge: a word or number, and a bar with an optional green band ----
+let hudKey = '';
+function drawHud() {
+  const h = room?.phase === 'play' && !dead ? view.hud : null, box = $('gauge');
+  if (!h) { if (hudKey) { hudKey = ''; box.className = ''; } return; }
+  const key = [h.small, h.big, h.color, h.tone, h.lo, h.hi, h.next, h.bar === undefined].join('|');
+  if (key !== hudKey) {
+    hudKey = key;
+    const [small, line, bar] = box.children;
+    box.className = `on ${h.tone || ''}`;
+    small.textContent = h.small || '';
+    line.replaceChildren(...[[h.big ?? '', h.color], ...(h.next || [])].map(([text, color]) => { const b = document.createElement('b'); b.textContent = text; if (color) b.style.color = color; return b; }));
+    bar.hidden = h.bar === undefined;
+    Object.assign(bar.lastElementChild.style, { display: h.lo === undefined ? 'none' : 'block', left: `${(h.lo || 0) * 100}%`, width: `${((h.hi || 0) - (h.lo || 0)) * 100}%` });
+  }
+  if (h.bar !== undefined) box.children[2].firstElementChild.style.transform = `scaleX(${Math.max(0, Math.min(1, h.bar))})`;
 }
 
 // ---- main loop ----
@@ -230,7 +262,11 @@ function tick() {
     const p = room.players.find((q) => q.id === me), [lx, lz] = LEVERS[p?.slot ?? 0], close = Math.hypot(pilot.body.x - lx, pilot.body.z - lz) < 1.9;
     const key = body.classList.contains('touch') ? 'Tap Use' : 'Press E';
     write('prompt', !p ? '' : close ? `${key} to ${p.ready ? 'release' : 'pull'} your lever` : p.ready ? 'Waiting for the others' : `Find the lever with your name on it, on the ${lx < 0 ? 'left' : 'right'} wall`);
-  } else write('prompt', '');
+  } else {
+    const p = room?.phase === 'play' && !dead && pilot && state && GAMES[room.game].hint?.(state, { ...pilot.body, id: me });
+    write('prompt', p || '');
+  }
+  drawHud();
   if (view.mode === 'cctv') write('cam', `Camera 2   ${new Date().toTimeString().slice(0, 8)}`);
   view.info.wave = view.fly?.t;
   view.frame(now, dt, pilot, state);
@@ -313,7 +349,9 @@ async function arrive() {
     if (ms > 13 && settings.quality !== 'low') { setDetail('low'); ms = await time(); } else if (ms < 3.5 && !handheld) { setDetail('high'); ms = await time(); if (ms > 11) { setDetail('medium'); ms = 0; } }
     if (ms > 13) { view.scale = Math.max(0.6, Math.sqrt(13 / ms)); view.resize(); }
   }
+  const one = new URLSearchParams(location.search).get('game');
   await view.warm();
+  if (GAMES[one]) await view.warm([one]);
   best = view.scale;
   $('liftNote').textContent = 'Click to skip';
   const early = await Promise.race([skipped, new Promise((r) => setTimeout(r, Math.max(0, ride - (performance.now() - began)), false))]);

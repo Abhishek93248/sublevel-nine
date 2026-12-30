@@ -5,22 +5,36 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { GAME_IDS } from '/shared/games/index.js';
 import { MOVE } from '/shared/move.js';
 import { damp } from './parts.js';
+import { assembly } from './rooms/assembly.js';
+import { badbatch } from './rooms/badbatch.js';
 import { belts } from './rooms/belts.js';
 import { blowoff } from './rooms/blowoff.js';
+import { blueprint } from './rooms/blueprint.js';
+import { canteen } from './rooms/canteen.js';
 import { colourcall } from './rooms/colourcall.js';
+import { escalator } from './rooms/escalator.js';
+import { freight } from './rooms/freight.js';
 import { fuserun } from './rooms/fuserun.js';
 import { hotcore } from './rooms/hotcore.js';
+import { loading } from './rooms/loading.js';
 import { chamber } from './rooms/loadtest.js';
+import { lungs } from './rooms/lungs.js';
+import { mines } from './rooms/mines.js';
 import { powergrid } from './rooms/powergrid.js';
 import { readyRoom } from './rooms/ready.js';
+import { ricochet } from './rooms/ricochet.js';
+import { scrapfall } from './rooms/scrapfall.js';
 import { searchlight } from './rooms/searchlight.js';
+import { sorting } from './rooms/sorting.js';
 import { sweeper } from './rooms/sweeper.js';
+import { turret } from './rooms/turret.js';
 import { weightlimit } from './rooms/weightlimit.js';
 import { Worker, hands } from './worker.js';
 
-const ROOMS = { ready: readyRoom, loadtest: chamber, blowoff, sweeper, fuserun, hotcore, belts, searchlight, weightlimit, powergrid, colourcall };
+const ROOMS = { ready: readyRoom, loadtest: chamber, blowoff, sweeper, fuserun, hotcore, belts, searchlight, weightlimit, powergrid, colourcall, freight, mines, ricochet, scrapfall, badbatch, loading, turret, assembly, escalator, sorting, canteen, lungs, blueprint };
 // What each detail level draws. `every` is how many frames share one shadow update;
 // `fill` is extra soft light that stands in for the small lamps a level leaves out.
 export const TIERS = {
@@ -169,7 +183,7 @@ export class View {
   }
 
   // Builds every room and its shaders up front, so nothing stalls once you are playing.
-  async warm(ids = Object.keys(ROOMS)) {
+  async warm(ids = ['ready', ...GAME_IDS]) {
     const back = this.roomId, { frames } = this;
     for (const id of [...ids.filter((r) => r !== back), back]) {
       this.setRoom(id);
@@ -234,13 +248,16 @@ export class View {
     if (this.frames.length > 40) this.frames.shift();
   }
 
+  event(e) { this.room.event?.(e); }
   shove() { this.thrust = 1; this.people.get(this.me)?.body.shove(); }
 
   // pilot: your predicted body, or null in the menu
   frame(now, dt, pilot, state) {
     const { info } = this, eye = pilot?.ready ? pilot.eye : null;
     this.others(now, dt, pilot);
-    this.room.update(state, now, dt, { ...info, people: this.people, me: this.me, eye: eye || this.camera.position });
+    const c = Math.cos(this.look.pitch), out = this.room.update(state, now, dt, { ...info, people: this.people, me: this.me, eye: eye || this.camera.position, look: this.look, first: this.mode === 'first', alive: this.mode === 'first' && this.alive !== false, dir: [-Math.sin(this.look.yaw) * c, Math.sin(this.look.pitch), -Math.cos(this.look.yaw) * c] });
+    this.hud = this.mode === 'first' && !this.fly ? out?.hud || null : null;
+    if (out?.shake) this.shake = Math.max(this.shake, out.shake);
     this.placeCamera(now, dt, pilot, eye);
     this.dust.rotation.y = Math.sin(now * 0.00003) * 0.6;
     this.dust.position.y = Math.sin(now * 0.00021) * 0.3;

@@ -22,18 +22,25 @@ A match is five rounds. Each round is a different game, in random order. Three p
 
 | Game | What to do |
 |---|---|
-| **Load test** | Remember which plates lit up with a circle, then stand on one before the rest drop. Later tests add crosses to confuse you. |
-| **Blow-off** | Lines that light up are about to vent steam. Find floor that no lit line crosses. |
-| **Sweep arm** | Jump the arm swinging round the deck. It speeds up, reverses, and a second one joins in. |
-| **Fuse run** | Carry fuses to the socket in your colour. First to five. Shove others to make them drop theirs. |
-| **Hot core** | Do not be holding the core when it blows. Shove someone to hand it over. |
-| **Return belt** | Four belts, each running its own way and always changing. Stay out of the shredders. |
-| **Searchlight** | Keep out of the roaming beams. Red ones follow you. |
-| **Weight limit** | Each lit plate shows how many workers it can hold. Overload it and it drops, and so does every unlit plate. |
-| **Power grid** | Panels take your colour as you walk. Hold the most after 40 seconds. A shove takes the panels around someone. |
-| **Colour call** | Follow the word or the lettering, whichever the board says. Last to the right pad loses one of two lives. |
+| **Load test** | Memorise the plates that will hold, then stand on one before the rest drop. |
+| **Night freight** | Get into an alcove with a green lamp before the train. Red ones have a press inside, and lamps can swap. |
+| **Live ground** | First through the minefield. Stand still to ping mines, but everyone sees your ping. A grinder follows. |
+| **Hot core** | Throw the core at someone before it blows. If it lands loose, it gets up and walks to the nearest worker. |
+| **Ricochet** | Blades burst from the walls and never stop bouncing. Jump them, or shove someone into one. |
+| **Scrapfall** | Throw the junk on your platform onto someone else's. The fullest platform is crushed. |
+| **Bad batch** | Search the lockers for the injector, then jab someone before the clock runs out. |
+| **Loading bay** | Drive a pallet truck. Fill your bay, rob the others. The emptiest bay is shut down. |
+| **Turret duty** | Everyone takes a turn on the gun while the others run between cover for points. |
+| **Assembly line** | Fetch four parts in the order your bench asks for, and you have a nail gun with three nails. |
+| **Down escalator** | Press the arrows to climb. Red means the opposite. Nine in a row turns the leader's arrows red. |
+| **Sorting line** | Burn what the board says, pack the rest. The rule keeps changing. Three mistakes and you are out. |
+| **Canteen** | Clear your plate, but freeze when the supervisor looks. Eating fast is loud, and noise makes them look. |
+| **Steam lungs** | Hold to breathe in, let go in the green band. Dead centre counts double and shakes the leader's gauge. |
+| **Blueprint** | Memorise a shape, then knock the same pieces out of your own block. |
 
-To practise one game, add its id to the address and start a solo shift, for example `?game=belts` (`loadtest`, `blowoff`, `sweeper`, `fuserun`, `hotcore`, `belts`, `searchlight`, `weightlimit`, `powergrid`, `colourcall`).
+To practise one game, add its id to the address and start a solo shift, for example `?game=freight` (`loadtest`, `freight`, `mines`, `hotcore`, `ricochet`, `scrapfall`, `badbatch`, `loading`, `turret`, `assembly`, `escalator`, `sorting`, `canteen`, `lungs`, `blueprint`).
+
+Eight earlier, simpler games no longer come up in a match but can still be played the same way: `blowoff`, `sweeper`, `fuserun`, `belts`, `searchlight`, `weightlimit`, `powergrid`, `colourcall`. The two lists are in `shared/games/index.js`.
 
 ## Code
 

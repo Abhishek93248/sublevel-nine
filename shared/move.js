@@ -2,17 +2,20 @@
 // the browser to respond instantly, the server to decide what really happened.
 export const STEP = 1 / 60;
 export const MOVE = { walk: 4.7, jump: 6.3, gravity: 18, radius: 0.36, eye: 1.62, shoveReach: 1.75, shoveForce: 9.5, shoveWait: 0.9 };
-export const BTN = { jump: 1, act: 2 };
+export const BTN = { jump: 1, act: 2, hold: 4 }; // act: one press; hold: down for as long as the button is
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // world: { x, z } half size of the walls, boxes: [x, z, halfX, halfZ], floor(x, z) -> height or null,
-// and optionally push(x) -> speed of the belt underfoot along z, pace(p) -> how much faster than usual p walks
+// and optionally push(x) -> speed of the belt underfoot along z, pace(p) -> how much faster than usual p walks,
+// grip: how quickly feet follow the controls, drive: steer like a truck, fixed(p) -> p is strapped in and cannot walk
 // i: { f, s, yaw, pitch, b } forward, sideways, look direction, buttons
 export function movePlayer(p, i, world) {
+  if (world.fixed?.(p)) { p.vx = p.vy = p.vz = p.kx = p.kz = 0; p.ground = true; return; }
+  if (world.drive) i = { ...i, s: 0, f: Math.max(-0.5, i.f), b: 0 };
   const dt = STEP, sin = Math.sin(i.yaw), cos = Math.cos(i.yaw);
   const n = Math.max(1, Math.hypot(i.f, i.s)) / (world.pace?.(p) ?? 1);
   const wx = ((-sin * i.f + cos * i.s) / n) * MOVE.walk, wz = ((-cos * i.f - sin * i.s) / n) * MOVE.walk;
-  const ease = 1 - Math.exp(-(p.ground ? 13 : 3.2) * dt);
+  const ease = 1 - Math.exp(-(p.ground ? world.grip ?? 13 : 3.2) * dt);
   p.vx += (wx - p.vx) * ease;
   p.vz += (wz - p.vz) * ease;
   if (i.b & BTN.jump && p.ground) { p.vy = MOVE.jump; p.ground = false; }
