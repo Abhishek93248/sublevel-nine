@@ -7,6 +7,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { GAME_IDS } from '/shared/games/index.js';
 import { MOVE } from '/shared/move.js';
+import { Deaths } from './deaths.js';
 import { damp } from './parts.js';
 import { assembly } from './rooms/assembly.js';
 import { badbatch } from './rooms/badbatch.js';
@@ -47,9 +48,9 @@ const ease = (k) => k * k * (3 - 2 * k);
 
 // Tone mapping, colour space and the film look in a single pass.
 const FILM = {
-  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, cctv: { value: 0 }, size: { value: new THREE.Vector2(1, 1) }, hurt: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, time: { value: 0 }, cctv: { value: 0 }, size: { value: new THREE.Vector2(1, 1) }, hurt: { value: 0 }, wash: { value: new THREE.Vector4() }, veil: { value: new THREE.Vector2() } }, // wash: a colour and how much of it; veil: black, white
   vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, cctv, hurt; uniform vec2 size; varying vec2 u;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform float time, cctv, hurt; uniform vec2 size, veil; uniform vec4 wash; varying vec2 u;
     float hash(vec2 p){ p = fract(p*vec2(123.34,456.21)); p += dot(p,p+45.32); return fract(p.x*p.y); }
     void main(){
       vec2 c = u - .5; float r = dot(c,c); vec2 q = u;
@@ -67,6 +68,8 @@ const FILM = {
       float g = hash(floor(u*size/1.5) + fract(time*7.)*91.7) - .5;
       col += g*(.06 + cctv*.06)*(1. - l*.6);
       col *= 1. - r*(1.15 + cctv*.5);
+      col = mix(col, wash.rgb*(l*1.1 + r*.5), wash.a);
+      col = mix(col*(1. - veil.x), vec3(1.,.95,.85), veil.y);
       gl_FragColor = vec4(col,1.);
     }`,
 };
@@ -101,6 +104,7 @@ export class View {
     this.roll = 0;
     this.dust = this.makeDust();
     this.scene.add(this.dust);
+    this.deaths = new Deaths(this.scene, (name, d) => this.cue?.(name, d));
     this.setQuality();
     this.setRoom('ready');
     addEventListener('resize', () => this.resize());
@@ -217,11 +221,11 @@ export class View {
     const keep = new Set(players.map((p) => p.id));
     for (const [id, a] of this.people) if (!keep.has(id)) this.drop(id, a);
     for (const p of players) {
-      const key = p.look.join() + (p.id === me);
+      const self = p.id === me && !this.outside, key = p.look.join() + self; // seen from outside, you need your whole head
       let a = this.people.get(p.id);
       if (a?.key === key) { a.name = p.name; continue; }
       if (a) this.drop(p.id, a);
-      a = { key, name: p.name, body: new Worker(p.look, { self: p.id === me }), x: 0, y: 0, z: 0, yaw: 0, speed: 0, alive: true, stride: 0 };
+      a = { key, name: p.name, body: new Worker(p.look, { self }), x: 0, y: 0, z: 0, yaw: 0, speed: 0, alive: true, stride: 0 };
       this.scene.add(a.body.root);
       this.people.set(p.id, a);
       if (p.id === me) {
@@ -249,12 +253,20 @@ export class View {
   }
 
   event(e) { this.room.event?.(e); }
+  // Someone loses. Their body is acted out from here on, until living() clears the room.
+  kill(e, world) {
+    const mine = e.id === this.me;
+    this.deaths.start(e, this.people.get(e.id), mine, world);
+    if (mine) { this.alive = false; this.fly = null; }
+  }
+  living() { this.deaths.clear(this.people); this.outside = false; }
   shove() { this.thrust = 1; this.people.get(this.me)?.body.shove(); }
 
   // pilot: your predicted body, or null in the menu
   frame(now, dt, pilot, state) {
     const { info } = this, eye = pilot?.ready ? pilot.eye : null;
     this.others(now, dt, pilot);
+    this.deaths.update(dt, this.people, this.room.puff);
     const c = Math.cos(this.look.pitch), out = this.room.update(state, now, dt, { ...info, people: this.people, me: this.me, eye: eye || this.camera.position, look: this.look, first: this.mode === 'first', alive: this.mode === 'first' && this.alive !== false, dir: [-Math.sin(this.look.yaw) * c, Math.sin(this.look.pitch), -Math.cos(this.look.yaw) * c] });
     this.hud = this.mode === 'first' && !this.fly ? out?.hud || null : null;
     if (out?.shake) this.shake = Math.max(this.shake, out.shake);
@@ -266,6 +278,9 @@ export class View {
     u.cctv.value = this.mode === 'cctv' ? 1 : 0;
     this.pain = damp(this.pain || 0, 0, 3, dt);
     u.hurt.value = this.pain;
+    const v = this.vision;
+    u.wash.value.set(...(v ? new THREE.Color(v.stain).toArray() : [0, 0, 0]), v?.wash || 0);
+    u.veil.value.set(v?.black || 0, v?.flash || 0);
     if (this.count++ % this.tier.every === 0) this.renderer.shadowMap.needsUpdate = true;
     this.composer.render(dt);
   }
@@ -279,7 +294,12 @@ export class View {
     let lamp = 0;
     for (const l of this.lamps) l.intensity = 0;
     for (const [id, m] of this.people) {
-      const self = id === this.me;
+      const self = id === this.me, gone = this.deaths.get(id);
+      if (gone) { // see deaths.js
+        Object.assign(m, { x: gone.x, y: gone.y, z: gone.z, speed: 0, alive: false });
+        m.body.root.visible = gone.y > -18 && !(self && this.mode === 'first');
+        continue;
+      }
       let x, y, z, yaw, pitch = 0, flags = 3;
       if (self && pilot?.ready) { ({ x, y, z } = pilot.eye); yaw = this.look.yaw; flags = (this.alive ? 1 : 0) | (pilot.body.ground ? 2 : 0); } else if (a) {
         const p = a.p.find((r) => r[0] === id), q = b.p.find((r) => r[0] === id);
@@ -313,9 +333,15 @@ export class View {
     const cam = this.camera, t = now / 1000;
     this.shake = Math.max(0, this.shake - dt * 1.6);
     const s = this.settings.motion ? this.shake * this.shake * 0.05 : 0, jx = Math.sin(now * 0.057) * s, jy = Math.cos(now * 0.071) * s;
-    let fov = innerWidth < innerHeight ? 92 : 76;
+    let fov = innerWidth < innerHeight ? 92 : 76, close = 0;
     if (this.hands) this.hands.visible = this.mode === 'first' && !this.fly;
-    if (this.mode === 'first' && eye) {
+    const last = this.mode === 'first' && this.deaths.get(this.me);
+    this.vision = null;
+    if (last) {
+      this.vision = this.deaths.camera(last, cam, this.look, this.settings.motion, now);
+      this.hands.visible = !last.struck;
+      this.hands.arms.forEach((h, i) => { h.position.set((i ? 1 : -1) * 0.34, -0.3 + Math.sin(now * 0.03 + i) * 0.006, -0.2); h.rotation.set(0.75, 0, (i ? 1 : -1) * -0.15); }); // hands up
+    } else if (this.mode === 'first' && eye) {
       const body = pilot.body, run = body.ground ? Math.min(1, Math.hypot(body.vx, body.vz) / MOVE.walk) : 0, m = this.settings.motion ? 1 : 0;
       this.amount = damp(this.amount || 0, run, 9, dt);
       this.bob += dt * (4 + run * 6.4);
@@ -344,6 +370,8 @@ export class View {
       const look = this.target ??= new THREE.Vector3(...c.look);
       let want = new THREE.Vector3(...c.look);
       if (this.mode === 'cctv') { const alive = [...this.people.values()].filter((p) => p.alive && p.y > -1); if (alive.length) want.lerp(new THREE.Vector3(alive.reduce((n, p) => n + p.x, 0) / alive.length, 0.6, alive.reduce((n, p) => n + p.z, 0) / alive.length), 0.55); }
+      const body = this.mode === 'cctv' && this.deaths.get(this.me); // first, where you lie
+      if (body && body.t < body.kind.dark + 2.6 && body.y > -1) { want.set(body.x, 0.3, body.z); look.lerp(want, 0.2); close = 30; }
       look.lerp(want, 1 - Math.exp(-1.6 * dt));
       cam.lookAt(look);
       if (this.arrive > 0) { // stepping out of the lift
@@ -353,7 +381,7 @@ export class View {
         cam.position.y -= k * 0.25;
         cam.rotation.x += k * 0.12;
       }
-      if (this.mode === 'menu') { const m = this.settings.motion ? 1 : 0; cam.position.x += Math.sin(t * 0.23) * 0.09 * m; cam.position.y += Math.sin(t * 0.31) * 0.03 * m; fov = innerWidth < innerHeight ? 84 : 62; } else fov = innerWidth < innerHeight ? 96 : 68;
+      if (this.mode === 'menu') { const m = this.settings.motion ? 1 : 0; cam.position.x += Math.sin(t * 0.23) * 0.09 * m; cam.position.y += Math.sin(t * 0.31) * 0.03 * m; fov = innerWidth < innerHeight ? 84 : 62; } else fov = close || (innerWidth < innerHeight ? 96 : 68);
     }
     if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = damp(cam.fov, fov, 8, dt); cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld();

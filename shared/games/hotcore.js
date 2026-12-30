@@ -11,6 +11,7 @@ export class HotCore extends Game {
   static brief = 'Whoever has the core when it blows is out. Throw it at someone, or shove them. If it lands loose, it gets up and walks.';
   static keys = 'WASD to walk, Space to jump, click to throw the core or shove.';
   static fate = ['The core blew up in your arms', 'was holding the core'];
+  static death = 'blast';
   static world(get) { return { ...CHAMBER, boxes: PILLARS, floor: () => 0, pace: (p) => (p.id && get()?.holder === p.id ? 1.15 : 1) }; }
 
   constructor(players, rand = Math.random) {

@@ -13,6 +13,7 @@ export class BlowOff extends Game {
   static title = 'Blow-off';
   static brief = 'Lines that light up are about to vent steam. Get to a patch of floor that no lit line crosses.';
   static fate = ['You were caught in the steam', 'was caught in the steam'];
+  static death = 'choke';
   static world() { return { ...CHAMBER, boxes: [], floor: () => 0 }; }
 
   constructor(players, rand = Math.random) {

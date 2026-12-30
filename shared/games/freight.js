@@ -13,6 +13,7 @@ export class Freight extends Game {
   static title = 'Night freight';
   static brief = 'A train is coming. Get into an alcove with a green lamp. Red ones have a press inside, and lamps can change their mind.';
   static fate = ['The night freight did not stop', 'was hit by the night freight'];
+  static death = 'hit';
   static world() { return { ...CHAMBER, boxes: WALLS, floor: () => 0 }; }
 
   constructor(players, rand = Math.random) {
@@ -46,7 +47,7 @@ export class Freight extends Game {
       this.go('signal', t);
       this.plan();
     } else if (this.stage === 'signal') {
-      for (const p of this.alive) if (slotOf(p) >= 0 && !this.safe.includes(slotOf(p))) this.out(p);
+      for (const p of this.alive) if (slotOf(p) >= 0 && !this.safe.includes(slotOf(p))) this.out(p, 'crush');
       this.go('train', 1.5);
     } else { this.safe = []; this.go('rest', 1.6); }
   }

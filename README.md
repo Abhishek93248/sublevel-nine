@@ -38,6 +38,8 @@ A match is five rounds. Each round is a different game, in random order. Three p
 | **Steam lungs** | Hold to breathe in, let go in the green band. Dead centre counts double and shakes the leader's gauge. |
 | **Blueprint** | Memorise a shape, then knock the same pieces out of your own block. |
 
+**Losing kills you.** Each game does it in its own way: the train, a mine, a blade, the furnace, or a gun that drops from the ceiling. If a round ends on points, everyone who did not win or reach safety is shot. You see it through your own eyes, then watch the rest on a security camera. Turning off head movement in Settings makes it calmer.
+
 To practise one game, add its id to the address and start a solo shift, for example `?game=freight` (`loadtest`, `freight`, `mines`, `hotcore`, `ricochet`, `scrapfall`, `badbatch`, `loading`, `turret`, `assembly`, `escalator`, `sorting`, `canteen`, `lungs`, `blueprint`).
 
 Eight earlier, simpler games no longer come up in a match but can still be played the same way: `blowoff`, `sweeper`, `fuserun`, `belts`, `searchlight`, `weightlimit`, `powergrid`, `colourcall`. The two lists are in `shared/games/index.js`.
@@ -54,6 +56,7 @@ client/view.js        camera, detail levels (TIERS), lighting passes, film look
 client/materials.js   concrete, rust, steel and tread plate
 client/parts.js       beams, pipes, fans, lamps, gauges
 client/worker.js      characters and animation
+client/deaths.js      what happens to a worker who loses
 client/rooms/         one file per game, all standing in the shared hall.js
 ```
 

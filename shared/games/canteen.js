@@ -13,6 +13,7 @@ export class Canteen extends Game {
   static brief = 'Clear your plate first. When the supervisor lowers the paper, touch nothing. Fast eating is loud, and loud makes them look.';
   static keys = 'Click to load your fork, Space to eat it.';
   static fate = ['You were seen eating', 'was seen eating'];
+  static death = 'gunned';
   static world() { return { ...CHAMBER, boxes: [], floor: () => 0, fixed: () => true }; }
 
   constructor(players, rand = Math.random) {
@@ -30,7 +31,7 @@ export class Canteen extends Game {
     const keys = i.b | (Math.abs(i.f) + Math.abs(i.s) > 0.3 ? 8 : 0), fresh = keys & ~(p.was || 0);
     p.was = keys;
     if (!fresh || this.done.includes(p)) return;
-    if (this.stage === 'watch') { if (this.length - this.t > GRACE) { this.events.push({ e: 'fire', id: p.id, line: [0, 1.75, -4.6, p.x, 1.3, p.z] }); this.out(p); } return; }
+    if (this.stage === 'watch') { if (this.length - this.t > GRACE) { this.events.push({ e: 'fire', id: p.id, line: [0, 1.75, -4.6, p.x, 1.3, p.z] }); this.out(p, 'gunned', [p.x, p.z + 4.6]); } return; }
     if (p.chew > 0) return;
     if (fresh & BTN.act && !this.fork[p.id] && this.peas[p.id]) { this.fork[p.id] = Math.min(BITE, this.peas[p.id]); p.chew = 0.2; this.noise += 0.05; this.events.push({ e: 'fork', id: p.id }); } else if (fresh & BTN.jump && this.fork[p.id]) {
       this.peas[p.id] -= this.fork[p.id];

@@ -1,12 +1,13 @@
 // A room: players walking around, readying up, playing rounds and scoring.
 import { BTN, MOVE, STEP, movePlayer } from './move.js';
+import { fell } from './games/base.js';
 import { GAMES, GAME_IDS } from './games/index.js';
 import { LEVERS, readyWorld } from './worlds.js';
 import { LOOK_SIZES } from './looks.js';
 
 export const MAX_PLAYERS = 4;
 const POINTS = [3, 2, 1, 0], ROUNDS = 5;
-const TIMES = { launch: 3.2, intro: 6, end: 5.5, final: 11 };
+const TIMES = { launch: 3.2, intro: 6, end: 8, final: 11 };
 const NAMES = ['Osric', 'Vesna', 'Halden', 'Marrow', 'Pike', 'Ludo'];
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const num = (v, lo, hi) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : 0);
@@ -116,6 +117,14 @@ export class Room {
         p.score += points;
       }
       place += group.length;
+    }
+    // Nobody walks away from losing: whoever is still standing, but did not win or reach safety, is shot.
+    let n = 0;
+    for (const { id, place: p } of this.results) {
+      const m = this.members.find((x) => x.id === id);
+      if (p === 1 || !m?.alive || this.game.done?.includes(m)) continue;
+      m.alive = false;
+      this.events.push({ ...fell(m, 'shot', this.game.constructor.topple), last: 1, wait: n++ * 0.6 });
     }
     this.go('end', TIMES.end);
   }

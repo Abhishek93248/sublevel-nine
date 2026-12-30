@@ -52,6 +52,7 @@ export class Worker {
       dome.castShadow = false;
       const hot = put(h, new THREE.SphereGeometry(0.045, 12, 10), new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(2.4) }), 0, 0.17, -0.062);
       hot.userData.live = true;
+      this.hot = hot;
       hot.castShadow = false;
       const bars = look[2] === 1 ? 6 : 3;
       for (let i = 0; i < bars; i++) { const a = put(h, hoop(0.132, 0.009, 18, PI), M.steel, 0, 0.17, 0, 0, (i / bars) * PI + 0.26, 0); a.scale.y = 1.25; for (const s of [-1, 1]) put(h, tube(0.009, 0.009, 0.1, 6), M.steel, Math.cos((i / bars) * PI + 0.26) * 0.132 * s, 0.12, -Math.sin((i / bars) * PI + 0.26) * 0.132 * s); }
@@ -90,6 +91,38 @@ export class Worker {
   }
 
   shove() { this.k.shove = 1; }
+
+  revive() { this.dead = 0; if (this.hot) this.hot.visible = true; }
+  // The last moments. t: seconds since the blow (below zero: waiting for it); limp: past holding themselves up;
+  // front: going down on their face. The view tips the whole body over; this moves the joints.
+  die(dt, how, t, limp, front) {
+    this.t += dt;
+    const w = this.t, late = t < 0 || how === 'fall' || how === 'grind', gasp = how === 'poison' || how === 'choke', shake = Math.sin(w * 31) * 0.05;
+    const pose = (i) => { // [hip, knee, shoulder forward, shoulder out, elbow]
+      const s = i ? 1 : -1, flail = Math.sin(w * 17 + i * 2.4);
+      if (limp && !late) return front ? [i ? 0.05 : 0.25, i ? -0.1 : -0.75, i ? 2.2 : 0.3, s * (i ? 0.7 : 0.35), i ? 0.7 : 0.2] : [i ? 0.55 : 0.12, i ? -1 : -0.15, i ? -0.1 : 0.3, s * (i ? 1.35 : 0.9), i ? 0.25 : 0.9];
+      if (t < 0) return [0.05, -0.12, 2.55 + shake, s * 0.42, 0.75 + shake]; // hands up
+      if (late) return [flail * 0.6, -0.6 + flail * 0.4, 2.6 + flail * 0.7, s * 0.6, 0.4];
+      if (gasp) return [t > 0.7 ? 1.15 : 0.4, t > 0.7 ? -1.75 : -0.6, 1.75 + shake, -s * 0.25, 1.95];
+      if (how === 'burn') return [flail * 0.35, -0.4 - flail * 0.3, 1.7 + flail * 1.1, s * (0.7 + flail * 0.4), 0.8];
+      return [0.3, -0.7, 0.6, s * 1.2, 0.4];
+    };
+    const rate = limp ? 11 : 16;
+    this.legs.forEach(({ hip, knee }, i) => { const p = pose(i); hip.rotation.x = damp(hip.rotation.x, p[0], rate, dt); knee.rotation.x = damp(knee.rotation.x, p[1], rate, dt); hip.rotation.z = damp(hip.rotation.z, (i ? 1 : -1) * (limp ? 0.2 : 0.04), rate, dt); });
+    this.arms.forEach(({ shoulder, elbow }, i) => { const p = pose(i); shoulder.rotation.x = damp(shoulder.rotation.x, p[2], rate, dt); shoulder.rotation.z = damp(shoulder.rotation.z, p[3], rate, dt); elbow.rotation.x = damp(elbow.rotation.x, p[4], rate, dt); });
+    this.hips.position.y = damp(this.hips.position.y, gasp && !limp && t > 0.7 ? 0.52 : 0.92, 8, dt);
+    this.torso.rotation.x = damp(this.torso.rotation.x, limp ? (front ? -0.08 : 0.1) : gasp && t > 0 ? -0.55 : 0, 9, dt);
+    this.torso.rotation.y = damp(this.torso.rotation.y, how === 'burn' && !limp ? Math.sin(w * 11) * 0.7 : limp ? 0.18 : 0, 9, dt);
+    this.torso.rotation.z = damp(this.torso.rotation.z, 0, 9, dt);
+    this.head.rotation.x = damp(this.head.rotation.x, limp ? (front ? -0.2 : 0.35) : t < 0 ? 0.3 : gasp ? 0.5 : 0, 10, dt);
+    this.head.rotation.z = damp(this.head.rotation.z, limp ? 0.55 : 0, 10, dt);
+    if (this.glass) { // the lamp goes out: at once when shot, slowly otherwise
+      const life = t < 0 ? 1 : how === 'shot' || how === 'gunned' ? 0 : Math.max(0, 1 - t / 1.9), f = life && Math.sin(w * 53) * Math.sin(w * 17) > 0.3 - life * 0.3 ? 0.25 : 1;
+      this.glass.emissiveIntensity = 1.1 * life * f;
+      this.hot.visible = life * f > 0.3;
+      this.glow = 0;
+    }
+  }
 
   // s: { forward, side, speed, ground, vy, pitch, mode: 'play' | 'cheer' | 'slump' }
   update(dt, s) {

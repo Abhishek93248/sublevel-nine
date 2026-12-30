@@ -1,4 +1,5 @@
 // LOAD TEST: 48 plates over a shaft. Rated plates light up, the lights go out, and the rest drop.
+import { fell } from './base.js';
 import { MOVE, STEP } from '../move.js';
 import { FLOOR, chamberWorld, tileAt, tilePos } from '../worlds.js';
 
@@ -65,7 +66,7 @@ export class LoadTest {
     for (const p of this.players) if (!p.alive && ++p.gone === 8) p.y = -20;
     const fallen = this.alive.filter((p) => p.y < -5);
     if (fallen.length) {
-      for (const p of fallen) { p.alive = false; this.events.push({ e: 'out', id: p.id }); }
+      for (const p of fallen) { p.alive = false; this.events.push(fell(p, 'fall')); }
       const last = this.outs.at(-1);
       if (last && last.cycle === this.cycle) last.list.push(...fallen); else this.outs.push({ cycle: this.cycle, list: fallen });
     }

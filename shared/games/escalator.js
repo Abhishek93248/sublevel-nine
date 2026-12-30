@@ -14,6 +14,7 @@ export class Escalator extends Game {
   static brief = 'Press the arrows as they come up to climb. A red arrow means press the opposite. Nine right in a row turns the leader\'s arrows red.';
   static keys = 'W, A, S, D or the arrow keys. Press what the arrow shows.';
   static fate = ['You went into the teeth', 'went into the teeth'];
+  static death = 'grind';
   static world() { return { ...CHAMBER, boxes: [], floor: () => 0, fixed: () => true }; }
 
   constructor(players, rand = Math.random) {
@@ -25,6 +26,7 @@ export class Escalator extends Game {
   }
   draw(red = this.rand() < Math.min(0.3, this.steps / 9000)) { return (red ? '-' : '') + this.pickOne(['U', 'D', 'L', 'R']); }
   set() { for (const p of this.alive) { const [y, z] = placeOf(this.climb[p.id]); Object.assign(p, { x: LANES[p.slot], y, z }); } }
+  static topple = [1, 0]; // across the step, not down the stairs
   act() { return true; }
 
   input(p, i) {

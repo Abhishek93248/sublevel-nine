@@ -33,6 +33,7 @@ const playing = () => !!pilot && !!room && !$('pause').open;
 // ---- screens ----
 const SAMPLE = [{ id: 'a', name: 'Osric', look: [1, 2, 1, 14] }, { id: 'b', name: 'Vesna', look: [2, 1, 2, 8] }];
 function show(screen) {
+  view.living();
   body.dataset.screen = screen;
   view.mode = 'menu';
   view.fly = null;
@@ -126,9 +127,11 @@ function onRoom(m) {
   if (m.phase === 'end' || m.phase === 'final') report(m);
 }
 let spawnYaw = 0;
-function firstPerson() { view.mode = 'first'; view.alive = true; view.target = undefined; body.classList.remove('cctv'); $('cam').textContent = ''; }
+function firstPerson() { view.living(); if (room) view.setPlayers(room.players, me); view.mode = 'first'; view.alive = true; view.target = undefined; body.classList.remove('cctv'); $('cam').textContent = ''; }
 function securityCamera() {
   view.mode = 'cctv';
+  view.outside = true;
+  view.setPlayers(room.players, me);
   view.fly = null;
   view.target = undefined;
   body.classList.add('cctv');
@@ -149,7 +152,8 @@ function report(m) {
     for (const [tag, text] of [['span', r.place], ['i', ''], ['span', p.name], ['span', final ? '' : `total ${p.score}`], ['b', r.value]]) { const e = document.createElement(tag); e.textContent = text; li.append(e); }
     return li;
   }));
-  const go = () => { $('report').classList.add('on'); sound(won ? 'win' : 'lose'); };
+  let waits = 0;
+  const go = () => { if (view.deaths.busy && waits++ < 20) { timers.push(setTimeout(go, 200)); return; } $('report').classList.add('on'); sound(won ? 'win' : 'lose'); };
   if (final) { $('report').classList.add('on'); if (view.mode !== 'cctv') securityCamera(); sound(won ? 'win' : 'lose'); } else timers.push(setTimeout(go, 900));
 }
 
@@ -213,11 +217,27 @@ function onEvent(ev, m) {
   if (ev.e === 'shoved') { sound('shoved', ...near(ev.id)); if (ev.id === me) { view.shake = 0.8; view.pain = 1; } }
   if (ev.e === 'alone') feed('You need at least one more worker. Press Esc to add an automated one.');
   if (ev.e === 'out') {
-    const { fate } = GAMES[room.game];
-    sound('out', ...near(ev.id));
-    if (ev.id === me) { dead = true; view.alive = false; feed(fate[0]); timers.push(setTimeout(() => { if (dead) securityCamera(); }, 450)); } else feed(`${nameOf(ev.id)} ${fate[1]}`);
+    if (ev.id === me) dead = true;
+    view.kill(ev, world());
+    if (ev.how === 'fall') sound('out', ...near(ev.id));
   }
 }
+
+// ---- how it sounds and reads when someone loses; deaths.js says when ----
+const FATES = { crush: ['The press closed on you', 'was crushed in the press'], last: ['You lost, so you were shot', 'lost, and was shot'], mines: ['You stepped on a mine', 'stepped on a mine'], grinder: ['The grinder caught you', 'was caught by the grinder'], fall: ['You fell', 'fell'] };
+function cue(name, d) {
+  if (!room) return;
+  const [vol, pan] = d.mine ? [1, 0] : near(undefined, 1, d);
+  if (name === 'dark') { timers.push(setTimeout(() => { if (dead && view.mode === 'first') securityCamera(); }, 420)); return; }
+  sound(DEATH_SOUND[name] || name, vol, pan);
+  if (d.mine && name !== 'sentry' && name !== 'lock') { view.pain = 1; view.shake = 1; }
+  if (name !== d.how) return; // the rest is for the moment it happens
+  if (d.mine && ['shot', 'gunned', 'blast'].includes(name)) sound('ringing');
+  const g = room.game, fate = d.ev.last ? FATES.last : name === 'crush' ? FATES.crush : g === 'mines' ? FATES[name === 'grind' ? 'grinder' : 'mines'] : GAMES[g]?.fate || FATES.fall;
+  feed(d.mine ? fate[0] : `${nameOf(d.id)} ${fate[1]}`);
+}
+const DEATH_SOUND = { shot: 'execute', gunned: 'splat', blast: 'splat', hit: 'splat', slash: 'slice', land: 'collapse', burn: 'ablaze', poison: 'gag', choke: 'gag', fall: '' };
+view.cue = cue;
 
 // ---- your own gauge: a word or number, and a bar with an optional green band ----
 let hudKey = '';

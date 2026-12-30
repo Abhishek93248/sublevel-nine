@@ -12,6 +12,7 @@ export class Ricochet extends Game {
   static title = 'Ricochet';
   static brief = 'Blades burst out of the wall hatches and never stop bouncing. Jump over them, or shove someone into one.';
   static fate = ['A blade found you', 'was found by a blade'];
+  static death = 'slash';
   static world() { return { ...CHAMBER, boxes: POSTS, floor: () => 0 }; }
 
   constructor(players, rand = Math.random) {

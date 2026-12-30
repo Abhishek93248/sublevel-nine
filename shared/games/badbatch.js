@@ -15,6 +15,7 @@ export class BadBatch extends Game {
   static brief = 'One locker hides an injector. Find it, then jab somebody before the clock runs out, or the dose is yours.';
   static keys = 'WASD to walk, hold click at a locker to search, click to jab or shove.';
   static fate = ['You got the bad batch', 'got the bad batch'];
+  static death = 'poison';
   static world(get) { return { ...CHAMBER, boxes: [...PARTS_WALLS, ...LOCKERS.map(([x, z]) => [x, z, 0.3, 0.5])], floor: () => 0, pace: (p) => (p.id && get()?.holder === p.id ? 1.13 : 1) }; }
 
   constructor(players, rand = Math.random) {

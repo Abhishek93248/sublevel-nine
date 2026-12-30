@@ -12,6 +12,7 @@ export class Lungs extends Game {
   static brief = 'Hold to breathe in, and let go inside the green band. Dead centre counts double and shakes the leader\'s gauge. Too much and you choke.';
   static keys = 'Hold click (or E) to breathe in. Let go to breathe out.';
   static fate = ['You ran out of air', 'ran out of air'];
+  static death = 'choke';
   static world() { return { ...CHAMBER, boxes: [], floor: () => 0, fixed: () => true }; }
 
   constructor(players, rand = Math.random) {

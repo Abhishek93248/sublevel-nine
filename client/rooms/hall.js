@@ -253,7 +253,7 @@ export const inHall = (make) => () => {
   hall.root.add(set.group);
   hall.sets.push(set);
   return {
-    group: hall.root, tune: hall.tune,
+    group: hall.root, tune: hall.tune, puff: hall.puff,
     spectate: { pos: [X - 0.9, 5.3, Z - 1], look: [-0.8, -0.4, -1.6] },
     background: '#060807', fog: [11, 40],
     enter() { for (const s of hall.sets) s.group.visible = s === set; hall.mood(set); set.enter?.(); },

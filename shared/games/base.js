@@ -4,9 +4,17 @@ import { MOVE, STEP } from '../move.js';
 export const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 export const r2 = (v) => Math.round(v * 100) / 100;
 
+// What the browsers need to act out a death: who, how, where, and which way the blow came. Without a
+// direction, a body already flying from a hit keeps going that way.
+export function fell(p, how, dir) {
+  const v = dir || (Math.hypot(p.kx, p.kz) > 3 ? [p.kx, p.kz] : null), r = v && (Math.hypot(...v) || 1);
+  return { e: 'out', id: p.id, how, x: r2(p.x), y: r2(p.y), z: r2(p.z), yaw: r2(p.yaw), ground: p.ground ? 1 : 0, ...(v && { dx: r2(v[0] / r), dz: r2(v[1] / r) }) };
+}
+
 export class Game {
   static keys = 'WASD to walk, Space to jump, click to shove.';
   static fate = ['You fell', 'fell']; // what the screen says when you, or someone else, goes out
+  static death = 'shot'; // how, unless the game says otherwise: see KINDS in client/deaths.js
 
   constructor(players, rand, spawns) {
     Object.assign(this, { players, rand, events: [], outs: [], done: [], over: false, cycle: 0, steps: 0, stage: 'rest', t: 1.5, length: 1.5 });
@@ -20,10 +28,10 @@ export class Game {
   get alive() { return this.players.filter((p) => p.alive); }
   go(stage, t) { this.stage = stage; this.t = this.length = t; this.events.push({ e: stage }); }
 
-  out(p) {
+  out(p, how = p.y < -3 ? 'fall' : this.constructor.death, dir) {
     if (!p.alive || this.done.includes(p)) return;
     p.alive = false;
-    this.events.push({ e: 'out', id: p.id });
+    this.events.push(fell(p, how, dir));
     const last = this.outs.at(-1);
     if (last && last.step === this.steps) last.list.push(p); else this.outs.push({ step: this.steps, list: [p] });
   }

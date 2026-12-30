@@ -29,6 +29,7 @@ export class Mines extends Game {
   static brief = 'Reach the far end first. Stand still to ping the mines around you, but everyone sees your ping, and the grinder never stops.';
   static keys = 'WASD to walk, stand still to ping, Space to jump, click to shove.';
   static fate = ['You did not make it across', 'did not make it across'];
+  static death = 'blast';
   static world() { return { ...CHAMBER, boxes: DIVIDE, floor: () => 0 }; }
 
   constructor(players, rand = Math.random) {
@@ -67,7 +68,7 @@ export class Mines extends Game {
         this.events.push({ e: 'boom', id: p.id, x: hit.x, z: hit.z });
         for (const q of this.racing) { const dx = q.x - hit.x, dz = q.z - hit.z, d = Math.hypot(dx, dz) || 1; if (q !== p && d < 2.4) { q.kx = (dx / d) * 8; q.kz = (dz / d) * 8; q.vy = 3; } }
         this.out(p);
-      } else if (s < this.grinder) this.out(p);
+      } else if (s < this.grinder) this.out(p, 'grind');
       else if (s > LENGTH - 0.9) this.finish(p);
     }
   }

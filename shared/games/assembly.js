@@ -14,6 +14,7 @@ export class Assembly extends Game {
   static brief = 'Bring your bench the part it asks for, four times, and you have a nail gun with three nails. Shove people to make them drop parts.';
   static keys = 'WASD to walk. Walk over a part to take it. Click to shove, or to fire.';
   static fate = ['You were nailed', 'was nailed'];
+  static death = 'gunned';
   static world() { return { ...CHAMBER, boxes: [...STACKS, ...BENCHES.map(([x, z]) => [x, z, 0.75, 1.1])], floor: () => 0 }; }
 
   constructor(players, rand = Math.random) {

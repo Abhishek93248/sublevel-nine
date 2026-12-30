@@ -16,6 +16,7 @@ export class Sorting extends Game {
   static brief = 'The board says what to burn. Everything else is packed. The rule keeps changing, and three mistakes put you in the furnace.';
   static keys = 'A or left to burn, D or right to pack.';
   static fate = ['You were sorted into the furnace', 'was sorted into the furnace'];
+  static death = 'burn';
   static world() { return { ...CHAMBER, boxes: [], floor: () => 0, fixed: () => true }; }
 
   constructor(players, rand = Math.random) {

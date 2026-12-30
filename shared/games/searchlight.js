@@ -12,6 +12,7 @@ export class Searchlight extends Game {
   static title = 'Searchlight';
   static brief = 'Keep out of the beams. Too long in the light and you are caught. More beams come, and some follow you.';
   static fate = ['The light caught you', 'was caught in the light'];
+  static death = 'shot';
   static world() { return { ...CHAMBER, boxes: COVER, floor: () => 0 }; }
 
   constructor(players, rand = Math.random) {
